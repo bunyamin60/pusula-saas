@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { DuelProvider, DuelStage } from "@/components/DuelProvider";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { GuestModuleProvider } from "@/components/GuestModuleProvider";
 import { PlayRewardProvider } from "@/components/PlayRewardProvider";
+import { PlayerAccountBootstrap } from "@/components/PlayerAccountBootstrap";
 import { RewardClaimModal } from "@/components/RewardClaimModal";
 import { TableSessionBootstrap } from "@/components/TableSessionBootstrap";
 import { syncGuestTableSession } from "@/lib/tableSession";
@@ -103,8 +105,9 @@ export function GuestProviders({
       venueVerified={session.venueVerified}
     >
       <PlayRewardProvider extraActive={extraActive}>
+        <PlayerAccountBootstrap />
         <TableSessionBootstrap onVenueVerificationChange={handleVerificationChange} />
-        {children}
+        <GuestModuleProvider tenantId={tenantId}>{children}</GuestModuleProvider>
         <RewardClaimModal />
         <DuelStage />
       </PlayRewardProvider>

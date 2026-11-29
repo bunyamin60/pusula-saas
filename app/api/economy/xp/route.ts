@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
 import { awardGuestXp, logEconomyError } from "@/lib/economyV2Server";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 
 export async function POST(request: Request) {
   try {
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error, { accrual_allowed: false, granted: 0 });
+    if (denied) return denied;
     logEconomyError("xp-award", error);
     return NextResponse.json(
       { ok: false, reason: "xp-award-failed" },

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { requireGuestGames, throwGameAccrualError } from "@/lib/guestGameAccessServer";
 
 export type GuestPlayHeartbeat = {
   ok: boolean;
@@ -36,14 +37,16 @@ export async function touchGuestPlaySession(input: {
   guestId: string;
   playing: boolean;
 }): Promise<GuestPlayHeartbeat> {
+  const context = await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc(
     "touch_guest_play_session",
     {
       p_guest_id: input.guestId,
       p_playing: input.playing,
+      p_expected_session_id: context.sessionId,
     },
   );
-  if (error) throw error;
+  if (error) throwGameAccrualError(error);
 
   return objectResult<GuestPlayHeartbeat>(data, {
     ok: false,
@@ -61,12 +64,14 @@ export async function awardGuestXp(input: {
   activityName: string;
   score: number | null;
 }): Promise<GuestXpAward> {
+  const context = await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc("award_guest_xp", {
     p_guest_id: input.guestId,
     p_activity_name: input.activityName,
     p_score: input.score,
+    p_expected_session_id: context.sessionId,
   });
-  if (error) throw error;
+  if (error) throwGameAccrualError(error);
 
   return objectResult<GuestXpAward>(data, {
     ok: false,
@@ -77,6 +82,7 @@ export async function awardGuestXp(input: {
 }
 
 export async function resetGuestPlaySessions(guestId: string): Promise<void> {
+  await requireGuestGames(guestId);
   const { error } = await getSupabaseAdmin()
     .from("guest_play_sessions")
     .delete()

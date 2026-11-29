@@ -7,6 +7,7 @@ import {
   type VenueVerificationStatus,
 } from "@/lib/guestSessionServer";
 import { sanitizeTenantId } from "@/lib/tenant";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 
 function joinStatusCode(reason: VenueVerificationStatus): number {
   if (reason === "location_required") return 428;
@@ -121,7 +122,9 @@ export async function POST(request: Request) {
       device.token,
       device.fresh,
     );
-  } catch {
+  } catch (error) {
+    const denied = gameModuleErrorResponse(error);
+    if (denied) return applyDeviceCookie(denied, device.token, device.fresh);
     return applyDeviceCookie(
       NextResponse.json({ ok: false, reason: "guest-session-failed" }, { status: 500 }),
       device.token,

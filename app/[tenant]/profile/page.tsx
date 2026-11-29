@@ -5,15 +5,16 @@ import { useParams } from "next/navigation";
 import { CustomerAuthModal } from "@/components/CustomerAuthModal";
 import { GuestAvatarImage } from "@/components/GuestAvatarImage";
 import { GuestShell } from "@/components/GuestShell";
+import { PlayerAccountSecurity } from "@/components/PlayerAccountSecurity";
 import { useDuel } from "@/components/DuelProvider";
 import { usePlayReward } from "@/components/PlayRewardProvider";
 import { tenantConfig } from "@/config/tenant.config";
 import { getActiveTenantId } from "@/lib/campaignState";
 import {
+  loadPlayerAccount,
   readCustomerProfile,
   type CustomerProfile,
 } from "@/lib/customerProfile";
-import { wipeGuestLocalData } from "@/lib/guestWipe";
 import { getActiveTableLabel } from "@/lib/tableSession";
 import { useCampaign } from "@/lib/useCampaign";
 
@@ -39,19 +40,25 @@ function ProfileCard() {
   const [saved, setSaved] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [profile, setProfile] = useState<CustomerProfile | null>(null);
+  const [profile, setProfile] = useState<CustomerProfile | null>(
+    readCustomerProfile,
+  );
 
   useEffect(() => {
-    setProfile(readCustomerProfile());
-  }, []);
-
-  useEffect(() => {
-    if (!isConfirming) return;
-    const timer = window.setTimeout(() => setIsConfirming(false), 5000);
-    return () => window.clearTimeout(timer);
-  }, [isConfirming]);
+    let cancelled = false;
+    void loadPlayerAccount().then((account) => {
+      if (cancelled || !account?.displayName) return;
+      const next = {
+        name: account.displayName,
+        avatarUrl: account.avatarKey,
+      };
+      setProfile(next);
+      chooseIdentity({ nickname: next.name, avatar: player.avatar });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [chooseIdentity, player.avatar]);
 
   async function saveToPhone() {
     if (!claimedCode) return;
@@ -73,21 +80,6 @@ function ProfileCard() {
       setSaved(false);
       setSaveFailed(true);
     }
-  }
-
-  function logout() {
-    wipeGuestLocalData(tenantId);
-    setProfile(null);
-    chooseIdentity({ nickname: copy.profileGuest, avatar: player.avatar });
-  }
-
-  function deleteAccount() {
-    wipeGuestLocalData(tenantId);
-    setProfile(null);
-    chooseIdentity({ nickname: copy.profileGuest, avatar: player.avatar });
-    setIsConfirming(false);
-    setToast(copy.profileDeleteDone);
-    window.setTimeout(() => window.location.reload(), 900);
   }
 
   return (
@@ -112,24 +104,30 @@ function ProfileCard() {
             </p>
           </div>
         </div>
-        {profile ? (
-          <button
-            type="button"
-            onClick={logout}
-            className="mt-4 min-h-12 w-full rounded-2xl border border-[var(--text-headline)]/20 px-4 py-3 font-sans text-sm font-bold text-[var(--text-headline)] transition hover:bg-[var(--bg-canvas)] active:scale-95"
-          >
-            {copy.profileLogout}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setAuthOpen(true)}
-            className="btn-primary mt-4 w-full"
-          >
-            {copy.loginCta}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setAuthOpen(true)}
+          className="btn-primary mt-4 w-full"
+        >
+          {profile ? "Profili düzenle" : "Profil oluştur"}
+        </button>
       </article>
+
+      <PlayerAccountSecurity
+        onRecovered={(account) => {
+          if (!account.displayName) return;
+          const next = {
+            name: account.displayName,
+            avatarUrl: account.avatarKey,
+          };
+          setProfile(next);
+          chooseIdentity({ nickname: next.name, avatar: player.avatar });
+        }}
+        onLoggedOut={() => {
+          setProfile(null);
+          chooseIdentity({ nickname: copy.profileGuest, avatar: player.avatar });
+        }}
+      />
 
       <article className="rounded-3xl border border-[var(--card-border)] bg-[var(--bg-canvas)] p-5 shadow-sm">
         <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
@@ -166,42 +164,6 @@ function ProfileCard() {
       {saveFailed ? (
         <p className="font-sans text-sm font-medium text-[var(--text-body)]">
           {copy.profileSaveFailed}
-        </p>
-      ) : null}
-
-      {isConfirming ? (
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={deleteAccount}
-            className="min-h-12 w-full rounded-2xl bg-[var(--quiz-bad)] px-4 py-3 font-sans text-sm font-bold text-[var(--quiz-on-feedback)] shadow-sm transition active:scale-95 active:brightness-95"
-          >
-            {copy.profileDeleteConfirm}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsConfirming(false)}
-            className="min-h-12 w-full rounded-2xl bg-[var(--card-surface)] px-4 py-3 font-sans text-sm font-medium text-[var(--text-body)] transition active:scale-95 active:brightness-95"
-          >
-            {copy.profileDeleteCancel}
-          </button>
-        </div>
-      ) : profile ? (
-        <button
-          type="button"
-          onClick={() => setIsConfirming(true)}
-          className="min-h-12 w-full rounded-2xl border border-[var(--border)] px-4 py-3 font-sans text-sm font-bold text-[var(--text-headline)] transition hover:brightness-95 active:scale-95"
-        >
-          {copy.profileDelete}
-        </button>
-      ) : null}
-
-      {toast ? (
-        <p
-          role="status"
-          className="fixed inset-x-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-[70] mx-auto w-full max-w-md rounded-2xl bg-[var(--text-headline)] px-4 py-3 text-center font-sans text-sm font-bold text-[var(--bg-canvas)] shadow-lg"
-        >
-          {toast}
         </p>
       ) : null}
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
 import { touchGuestTable } from "@/lib/guestSessionServer";
 import { sanitizeTenantId } from "@/lib/tenant";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 
 type SessionAction = "touch" | "start" | "end";
 
@@ -63,6 +64,8 @@ export async function POST(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error);
+    if (denied) return applyDeviceCookie(denied, device.token, device.fresh);
     logSessionError(error);
     return applyDeviceCookie(
       NextResponse.json(

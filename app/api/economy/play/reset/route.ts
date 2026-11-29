@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 import {
   logEconomyError,
   resetGuestPlaySessions,
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error);
+    if (denied) return denied;
     logEconomyError("play-reset", error);
     return NextResponse.json(
       { ok: false, reason: "play-reset-failed" },

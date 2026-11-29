@@ -3,6 +3,7 @@ import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
 import { isGuestAvatarUrl } from "@/lib/guestAvatars";
 import { isUuid } from "@/lib/guestSessionServer";
 import { isQuizCategoryId } from "@/lib/quizBank";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 import {
   logQuizError,
   QuizRequestError,
@@ -32,6 +33,8 @@ function quizErrorResponse(
   fresh: boolean,
   scope: string,
 ) {
+  const denied = gameModuleErrorResponse(error);
+  if (denied) return applyDeviceCookie(denied, token, fresh);
   if (error instanceof QuizRequestError) {
     return applyDeviceCookie(
       NextResponse.json(

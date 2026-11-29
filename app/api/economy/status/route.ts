@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
-import { economyClient, readTenantId } from "@/lib/economyServer";
+import { economyClient } from "@/lib/economyServer";
+import { gameModuleErrorResponse, requireGuestGames } from "@/lib/guestGameAccessServer";
 
-async function status(request: Request, tenantId: string) {
+async function status(request: Request) {
   const device = await resolveDevice(request);
-  try {
-    await economyClient().rpc("settle_weekly_leader_stamp", {
-      p_tenant_id: tenantId,
-    });
-  } catch {
-    // Week prize waits until the migration is applied.
-  }
+  // Legacy status is not a verified-recipient reward settlement entry point.
+  // Keep this request free of the old weekly stamp award side effect.
+  const { venueSlug: tenantId } = await requireGuestGames(device.id);
   const { data, error } = await economyClient().rpc("get_economy_status", {
     p_tenant_id: tenantId,
     p_client_id: device.id,
@@ -31,8 +28,10 @@ async function status(request: Request, tenantId: string) {
 
 export async function GET(request: Request) {
   try {
-    return await status(request, readTenantId(null, request));
+    return await status(request);
   } catch (error) {
+    const denied = gameModuleErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json(
       { ok: false, reason: error instanceof Error ? error.message : "failed" },
       { status: 500 },
@@ -42,9 +41,11 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { tenantId?: string };
-    return await status(request, readTenantId(body, request));
+    await request.json();
+    return await status(request);
   } catch (error) {
+    const denied = gameModuleErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json(
       { ok: false, reason: error instanceof Error ? error.message : "failed" },
       { status: 500 },

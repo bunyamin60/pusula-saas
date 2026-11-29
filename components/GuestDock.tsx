@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useDuel } from "@/components/DuelProvider";
+import { useGuestModules } from "@/components/GuestModuleProvider";
 import { GuestAvatarImage } from "@/components/GuestAvatarImage";
 import { tenantConfig } from "@/config/tenant.config";
 import { readCustomerProfile } from "@/lib/customerProfile";
@@ -22,6 +23,7 @@ type DockItem =
 export function GuestDock() {
   const copy = tenantConfig.copy.landing.dock;
   const { tenantId } = useDuel();
+  const { data } = useGuestModules();
   const pathname = usePathname();
   const router = useRouter();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -33,11 +35,14 @@ export function GuestDock() {
   const onLobby =
     pathname === base || pathname === `${base}/` || pathname === `${base}`;
   const onProfile = Boolean(pathname?.startsWith(profileHref));
+  const activeLobbyTab = lobbyTab === "surveys" && !data?.modules.loyaltyEnabled ? "games" : lobbyTab;
 
   const items: DockItem[] = [
-    { id: "games", kind: "lobby", label: copy.games },
-    { id: "events", kind: "lobby", label: copy.events },
-    { id: "surveys", kind: "lobby", label: copy.surveys },
+    ...(data?.modules.gamesEnabled ? [
+      { id: "games", kind: "lobby", label: copy.games },
+      { id: "events", kind: "lobby", label: copy.events },
+    ] as DockItem[] : []),
+    ...(data?.modules.loyaltyEnabled ? [{ id: "surveys", kind: "lobby", label: copy.surveys }] as DockItem[] : []),
     { id: "profile", kind: "profile", label: copy.profile },
   ];
 
@@ -82,12 +87,12 @@ export function GuestDock() {
       className="absolute inset-x-3 z-50 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/90 p-1.5 shadow-xl backdrop-blur-md"
       style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
     >
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
         {items.map((item) => {
           const active =
             item.kind === "profile"
               ? onProfile
-              : onLobby && lobbyTab === item.id;
+              : onLobby && (data?.modules.gamesEnabled ? activeLobbyTab === item.id : item.id === "surveys");
           return (
             <button
               key={item.id}

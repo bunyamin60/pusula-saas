@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import { BrandWordmark } from "@/components/BrandWordmark";
+import { MerchantLoyaltyCashier } from "@/components/MerchantLoyaltyCashier";
 import { tenantConfig, type CatalogGameId, type EnabledGames, type GuestPaletteId } from "@/config/tenant.config";
 import { catalogGameEnabled } from "@/lib/catalog";
 import {
@@ -65,7 +66,7 @@ import {
 import { useCampaign } from "@/lib/useCampaign";
 import type { MerchantRole } from "@/lib/merchantAuth";
 
-type DeskTab = "kasa" | "venue" | "gossip" | "metrics" | "tables";
+type DeskTab = "kasa" | "loyalty" | "venue" | "gossip" | "metrics" | "tables";
 
 const DESK_GAMES: CatalogGameId[] = [
   "draw",
@@ -133,10 +134,11 @@ export function AdminDashboard({
             </button>
           </div>
         </div>
-        <div className="mt-3 grid grid-cols-5 gap-1 rounded-2xl border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)] p-1.5">
+        <div className={`mt-3 grid ${merchant ? "grid-cols-3" : "grid-cols-5"} gap-1 rounded-2xl border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)] p-1.5`}>
           {(
             [
               ["kasa", desk.tabs.kasa],
+              ...(merchant ? [["loyalty", "Sadakat"]] as const : []),
               ["tables", desk.tabs.tables],
               ["venue", desk.tabs.venue],
               ["gossip", desk.tabs.gossip],
@@ -164,6 +166,7 @@ export function AdminDashboard({
 
       <div className="flex-1 px-5 py-5">
         {tab === "kasa" ? <KasaTab tenantId={tenantId} /> : null}
+        {tab === "loyalty" && merchant ? <MerchantLoyaltyCashier key={tenantId} tenantId={tenantId} /> : null}
         {tab === "tables" ? <TablesTab tenantId={tenantId} /> : null}
         {tab === "venue" ? <VenueTab /> : null}
         {tab === "gossip" ? <GossipTab tenantId={tenantId} /> : null}

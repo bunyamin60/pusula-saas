@@ -1,6 +1,8 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { requireGuestGames } from "@/lib/guestGameAccessServer";
+import { VenueModuleError } from "@/lib/venueModulesServer";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -152,6 +154,13 @@ export async function touchGuestTable(input: {
   gameType?: string | null;
 }): Promise<GuestTableContext | null> {
   if (!isUuid(input.guestId)) return null;
+
+  if (input.action === "start") {
+    const context = await requireGuestGames(input.guestId);
+    if (context.venueSlug !== input.venueSlug) {
+      throw new VenueModuleError("venue-mismatch", 403);
+    }
+  }
 
   const { data, error } = await getSupabaseAdmin().rpc(
     "touch_guest_table_session",

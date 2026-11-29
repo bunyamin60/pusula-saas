@@ -1,6 +1,9 @@
 import { campaignToRow, type TenantSettingsRow } from "@/lib/campaignState";
+import { getMerchantAuthState } from "@/lib/merchantAuth";
 import { getSupabase } from "@/lib/supabase";
-import { resolveTenantId } from "@/lib/tenant";
+import { resolveTenantId, sanitizeTenantId } from "@/lib/tenant";
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 function client() {
   const supabase = getSupabase();
@@ -55,15 +58,45 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const id = tenantIdFrom(request);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== new URL(request.url).origin) {
+      return Response.json(
+        { error: "invalid-origin" },
+        { status: 403, headers: PRIVATE_HEADERS },
+      );
+    }
+
+    // Writes must name a venue explicitly; never fall back to the default
+    // tenant. The owner membership, not the request body, determines scope.
+    const venueSlug = sanitizeTenantId(
+      new URL(request.url).searchParams.get("id"),
+    )?.toLowerCase();
+    if (!venueSlug) {
+      return Response.json(
+        { error: "invalid-venue" },
+        { status: 400, headers: PRIVATE_HEADERS },
+      );
+    }
+
+    const auth = await getMerchantAuthState(venueSlug);
+    if (auth.status !== "authorized") {
+      return Response.json(
+        { error: auth.status },
+        {
+          status: auth.status === "unauthenticated" ? 401 : 403,
+          headers: PRIVATE_HEADERS,
+        },
+      );
+    }
+
     const settings = await request.json();
-    const row = { id, ...campaignToRow(settings) };
+    const row = { ...campaignToRow(settings), id: auth.access.venue.slug };
     const saved = await writeTenantRow(row as TenantSettingsRow & Record<string, unknown>);
-    return Response.json(saved);
+    return Response.json(saved, { headers: PRIVATE_HEADERS });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "failed" },
-      { status: 500 },
+      { status: 500, headers: PRIVATE_HEADERS },
     );
   }
 }

@@ -450,8 +450,6 @@ export function DailyQuestionFeed({
           setAuthOpen(false);
         }}
         onSaved={onAuthSaved}
-        title={copy.authTitle}
-        submitLabel={copy.authSubmit}
       />
             </section>
           </div>

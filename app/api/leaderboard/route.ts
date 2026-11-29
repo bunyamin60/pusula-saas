@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
 import { isGuestAvatarUrl } from "@/lib/guestAvatars";
 import { isUuid } from "@/lib/guestSessionServer";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 import {
   getGameLeaderboard,
   getWeeklyLeaderboard,
@@ -29,6 +30,8 @@ export async function GET(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error, { entries: [] });
+    if (denied) return applyDeviceCookie(denied, device.token, device.fresh);
     logLeaderboardError("read", error);
     return applyDeviceCookie(
       NextResponse.json(
@@ -114,6 +117,8 @@ export async function POST(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error, { accepted: false });
+    if (denied) return applyDeviceCookie(denied, device.token, device.fresh);
     logLeaderboardError("submit", error);
     return applyDeviceCookie(
       NextResponse.json(

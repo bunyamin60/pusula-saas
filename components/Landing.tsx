@@ -9,7 +9,8 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { DailyQuestionFeed } from "@/components/DailyQuestionFeed";
 import { DeviceTestReset } from "@/components/DeviceTestReset";
 import { GuestAvatarImage } from "@/components/GuestAvatarImage";
-import { LoyaltyStampCard } from "@/components/LoyaltyStampCard";
+import { DigitalLoyaltyCard } from "@/components/DigitalLoyaltyCard";
+import { useGuestModules } from "@/components/GuestModuleProvider";
 import { RewardProgressBar } from "@/components/RewardProgressBar";
 import { useDuel } from "@/components/DuelProvider";
 import { tenantConfig } from "@/config/tenant.config";
@@ -133,6 +134,8 @@ function GameLobby({ onBackWelcome }: { onBackWelcome: () => void }) {
   const logoUrl =
     resolveLogoUrl(campaign.logoUrl, tenantId) || tenantConfig.brand.logoUrl;
   const visible = featuredArcadeGames(campaign.enabledGames);
+  const { data } = useGuestModules();
+  const activeTab = tab === "surveys" && !data?.modules.loyaltyEnabled ? "games" : tab;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -173,7 +176,7 @@ function GameLobby({ onBackWelcome }: { onBackWelcome: () => void }) {
       <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pb-2">
         <RewardProgressBar compact />
 
-        {tab === "games" ? (
+        {activeTab === "games" ? (
           <div className="mt-3 space-y-3 pb-3">
             <DailyQuestionFeed tenantId={tenantId} clientId={player.clientId} />
             <div className="grid grid-cols-2 gap-3">
@@ -192,7 +195,7 @@ function GameLobby({ onBackWelcome }: { onBackWelcome: () => void }) {
               })}
             </div>
           </div>
-        ) : tab === "events" ? (
+        ) : activeTab === "events" ? (
           <div className="mt-3 space-y-4">
             <WeeklyLeagueCard />
             {raceFocus === "blockblast" ? (
@@ -235,11 +238,7 @@ function GameLobby({ onBackWelcome }: { onBackWelcome: () => void }) {
           </div>
         ) : (
           <div className="mt-3">
-            <LoyaltyStampCard
-              tenantId={tenantId}
-              clientId={player.clientId}
-              tableId={getActiveTableLabel(tenantId)}
-            />
+            {data?.modules.loyaltyEnabled ? <DigitalLoyaltyCard /> : null}
           </div>
         )}
 

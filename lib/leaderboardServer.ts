@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { requireGuestGames, throwGameAccrualError } from "@/lib/guestGameAccessServer";
 
 export type GameKey = "quiz" | "blockblast";
 
@@ -83,6 +84,7 @@ export async function submitGameResult(input: {
   avatarUrl: string | null;
   submissionId: string;
 }): Promise<SubmitGameResult> {
+  const context = await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc("submit_game_result", {
     p_guest_id: input.guestId,
     p_game_key: input.gameKey,
@@ -91,8 +93,9 @@ export async function submitGameResult(input: {
     p_nickname: input.nickname,
     p_avatar_url: input.avatarUrl,
     p_submission_key: input.submissionId,
+    p_expected_session_id: context.sessionId,
   });
-  if (error) throw error;
+  if (error) throwGameAccrualError(error);
 
   return objectResult<SubmitGameResult>(data, {
     ok: false,
@@ -106,6 +109,7 @@ export async function getGameLeaderboard(input: {
   gameKey: string;
   category?: string | null;
 }): Promise<GameLeaderboardEntry[]> {
+  await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc(
     "get_guest_game_leaderboard",
     {
@@ -133,6 +137,7 @@ export async function getGameLeaderboard(input: {
 export async function getWeeklyLeaderboard(
   guestId: string,
 ): Promise<WeeklyLeagueEntry[]> {
+  await requireGuestGames(guestId);
   const { data, error } = await getSupabaseAdmin().rpc(
     "get_guest_weekly_leaderboard",
     { p_guest_id: guestId },

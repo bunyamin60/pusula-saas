@@ -1,56 +1,47 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useDuel } from "@/components/DuelProvider";
 import { GuestAvatarImage } from "@/components/GuestAvatarImage";
 import { tenantConfig } from "@/config/tenant.config";
-import type { CustomerProfile } from "@/lib/customerProfile";
+import {
+  savePlayerProfile,
+  type CustomerProfile,
+} from "@/lib/customerProfile";
 import {
   defaultGuestAvatarUrl,
   GUEST_AVATAR_OPTIONS,
   type GuestAvatarUrl,
 } from "@/lib/guestAvatars";
-import {
-  isValidPin,
-  normalizeNickname,
-  normalizePin,
-  signInWithNicknamePin,
-} from "@/lib/guestAuth";
 
 type CustomerAuthModalProps = {
   open: boolean;
   onClose: () => void;
   onSaved: (profile: CustomerProfile) => void;
-  title?: string;
-  submitLabel?: string;
 };
 
 export function CustomerAuthModal({
   open,
   onClose,
   onSaved,
-  title,
-  submitLabel,
 }: CustomerAuthModalProps) {
   const copy = tenantConfig.copy.landing;
-  const { tenantId, player, chooseIdentity } = useDuel();
+  const { player, chooseIdentity } = useDuel();
   const [name, setName] = useState("");
-  const [pin, setPin] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<GuestAvatarUrl>(defaultGuestAvatarUrl());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    () => () => undefined,
+    () => true,
+    () => false,
+  );
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    setBusy(false);
-    setAvatarUrl(defaultGuestAvatarUrl());
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -58,40 +49,33 @@ export function CustomerAuthModal({
     };
   }, [open]);
 
+  function closeModal() {
+    setError(null);
+    setBusy(false);
+    setName("");
+    setAvatarUrl(defaultGuestAvatarUrl());
+    onClose();
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const nickname = normalizeNickname(name);
-    const nextPin = normalizePin(pin);
-    if (!nickname || !isValidPin(nextPin)) {
-      setError(copy.authInvalid);
+    const nickname = name.trim().slice(0, 15);
+    if (!nickname) {
+      setError("Bir kullanıcı adı yazmalısın.");
       return;
     }
 
     setBusy(true);
     setError(null);
-    const result = await signInWithNicknamePin({
-      tenantId,
-      clientId: player.clientId,
-      nickname,
-      pin: nextPin,
-      avatarUrl,
-    });
+    const result = await savePlayerProfile({ name: nickname, avatarUrl });
     setBusy(false);
 
     if (!result.ok) {
-      if (result.reason === "bad_pin") {
-        setError(copy.authPinError);
-        return;
-      }
-      if (result.reason === "invalid") {
-        setError(copy.authInvalid);
-        return;
-      }
-      if (result.reason === "taken") {
-        setError(copy.authTaken);
-        return;
-      }
-      setError(copy.authOffline);
+      setError(
+        result.reason === "player_auth_required"
+          ? "Profili düzenlemek için Google ile tekrar giriş yapmalısın."
+          : "Profil şu anda kaydedilemedi. Lütfen tekrar dene.",
+      );
       return;
     }
 
@@ -101,9 +85,8 @@ export function CustomerAuthModal({
     });
     onSaved(result.profile);
     setName("");
-    setPin("");
     setAvatarUrl(defaultGuestAvatarUrl());
-    onClose();
+    closeModal();
   }
 
   if (!mounted) return null;
@@ -120,7 +103,7 @@ export function CustomerAuthModal({
           <button
             type="button"
             aria-label={tenantConfig.copy.playReward.close}
-            onClick={onClose}
+            onClick={closeModal}
             className="absolute inset-0 bg-[color-mix(in_srgb,var(--text-headline)_40%,transparent)]"
           />
           <motion.section
@@ -139,11 +122,11 @@ export function CustomerAuthModal({
                 id="customer-auth-title"
                 className="font-sans text-2xl font-extrabold leading-tight tracking-tight text-[var(--text-headline)]"
               >
-                {title?.trim() || copy.authTitle}
+                Profilini düzenle
               </h2>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={closeModal}
                 aria-label={tenantConfig.copy.playReward.close}
                 className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-headline)] transition active:scale-95"
               >
@@ -201,30 +184,6 @@ export function CustomerAuthModal({
                   }}
                 />
               </label>
-              <label className="block">
-                <span className="font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
-                  {copy.authPin}
-                </span>
-                <input
-                  value={pin}
-                  onChange={(event) =>
-                    setPin(normalizePin(event.target.value))
-                  }
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  maxLength={4}
-                  required
-                  placeholder={copy.authPinPlaceholder}
-                  className="field-input mt-2 min-h-12 tracking-[0.35em]"
-                  onFocus={(event) => {
-                    event.currentTarget.scrollIntoView({
-                      block: "center",
-                      behavior: "smooth",
-                    });
-                  }}
-                />
-              </label>
               {error ? (
                 <p
                   role="alert"
@@ -238,7 +197,7 @@ export function CustomerAuthModal({
                 disabled={busy}
                 className="btn-primary mt-2 w-full disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {busy ? copy.authBusy : submitLabel?.trim() || copy.authSubmit}
+                {busy ? "Kaydediliyor..." : "Profili kaydet"}
               </button>
             </form>
           </motion.section>

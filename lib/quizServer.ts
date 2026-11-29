@@ -1,4 +1,5 @@
 import "server-only";
+import { requireGuestGames, throwGameAccrualError } from "@/lib/guestGameAccessServer";
 
 import { getGameLeaderboard, type GameLeaderboardEntry } from "@/lib/leaderboardServer";
 import { getServerQuizCategory } from "@/lib/quizBank.server";
@@ -70,6 +71,7 @@ export async function startQuizAttempt(input: {
   nickname: string;
   avatarUrl: string | null;
 }): Promise<StartedQuizAttempt> {
+  await requireGuestGames(input.guestId);
   const category = getServerQuizCategory(input.category);
   if (!category) throw new QuizRequestError("invalid_category");
   const questions = shuffled(category.questions);
@@ -148,6 +150,7 @@ export async function startQuizQuestion(input: {
   attemptId: string;
   questionId: string;
 }): Promise<StartedQuizQuestion> {
+  await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc("start_quiz_question", {
     p_guest_id: input.guestId,
     p_attempt_id: input.attemptId,
@@ -180,13 +183,15 @@ export async function submitQuizAnswer(input: {
   questionId: string;
   answerIndex: number;
 }): Promise<SubmittedQuizAnswer> {
+  const context = await requireGuestGames(input.guestId);
   const { data, error } = await getSupabaseAdmin().rpc("submit_quiz_answer", {
     p_guest_id: input.guestId,
     p_attempt_id: input.attemptId,
     p_question_id: input.questionId,
     p_answer_index: input.answerIndex,
+    p_expected_session_id: context.sessionId,
   });
-  if (error) throw error;
+  if (error) throwGameAccrualError(error);
 
   const result = objectResult(data);
   if (result.ok !== true) {

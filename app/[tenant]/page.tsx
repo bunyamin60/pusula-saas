@@ -2,10 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { GuestDock } from "@/components/GuestDock";
+import { CustomerHome } from "@/components/CustomerHome";
 import { GuestProviders } from "@/components/GuestProviders";
-import { Landing } from "@/components/Landing";
-import { PhoneShell } from "@/components/PhoneShell";
 import { logCampaignEvent } from "@/lib/analytics";
 import { getActiveTenantId } from "@/lib/campaignState";
 import { useCampaign } from "@/lib/useCampaign";
@@ -60,15 +58,12 @@ export default function TenantHome() {
 
   return (
     <GuestProviders tenantId={tenantId}>
-      <PhoneShell paddedBottom={view === "lobby"}>
-        <Landing
-          view={view}
-          onEnterLobby={enterLobby}
-          onBackWelcome={backWelcome}
-        />
-        {view === "lobby" ? <GuestDock /> : null}
-        <span className="sr-only">{campaign.brandName}</span>
-      </PhoneShell>
+      <CustomerHome
+        view={view}
+        onEnterLobby={enterLobby}
+        onBackWelcome={backWelcome}
+      />
+      <span className="sr-only">{campaign.brandName}</span>
     </GuestProviders>
   );
 }

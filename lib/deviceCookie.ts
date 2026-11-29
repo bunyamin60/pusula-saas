@@ -59,8 +59,24 @@ export async function resolveDevice(request: Request): Promise<{
     const id = await verify(raw, secret);
     if (id) return { id, token: raw, fresh: false };
   }
-  const id = crypto.randomUUID();
-  return { id, token: await sign(id, secret), fresh: true };
+  return createFreshDevice();
+}
+
+export async function createFreshDevice(): Promise<{
+  id: string;
+  token: string;
+  fresh: true;
+}> {
+  return createDeviceForId(crypto.randomUUID());
+}
+
+export async function createDeviceForId(id: string): Promise<{
+  id: string;
+  token: string;
+  fresh: true;
+}> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("invalid-device-id");
+  return { id, token: await sign(id, cookieSecret()), fresh: true };
 }
 
 export function applyDeviceCookie<T>(

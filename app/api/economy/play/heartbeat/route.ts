@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { applyDeviceCookie, resolveDevice } from "@/lib/deviceCookie";
+import { gameModuleErrorResponse } from "@/lib/guestGameAccessServer";
 import {
   logEconomyError,
   touchGuestPlaySession,
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
       device.fresh,
     );
   } catch (error) {
+    const denied = gameModuleErrorResponse(error, { accrual_allowed: false, credited_seconds: 0 });
+    if (denied) return denied;
     logEconomyError("play-heartbeat", error);
     return NextResponse.json(
       { ok: false, reason: "play-heartbeat-failed" },
