@@ -38,6 +38,12 @@ test("six digits, leading zeroes, no alphabet tokens; tenant HMAC namespaces dif
  assert.equal(codes.normalizeLoyaltyCode("0123456789ABCDEF"),"0123456789ABCDEF"); // legacy receipt retry only
  assert.notEqual(server.hashLoyaltyCode("000017","venue_a"),server.hashLoyaltyCode("000017","venue_b"));
 });
+test("localhost and Preview cookie secrets cannot split the shared DEV code namespace",()=>{
+ const deps={"server-only":{},"node:crypto":cryptoModule};
+ const a=load("lib/loyaltyCodeServer.ts",deps,{process:{env:{SUPABASE_SERVICE_ROLE_KEY:"fixture-shared-service-key",ECONOMY_COOKIE_SECRET:"fixture-cookie-a"}}});
+ const b=load("lib/loyaltyCodeServer.ts",deps,{process:{env:{SUPABASE_SERVICE_ROLE_KEY:"fixture-shared-service-key",ECONOMY_COOKIE_SECRET:"fixture-cookie-b"}}});
+ assert.equal(a.hashLoyaltyCode("000017","venue_a"),b.hashLoyaltyCode("000017","venue_a"));
+});
 for(const model of ["PER_ITEM","PER_PURCHASE"])test(model+" explicit action is approval; no receipt/checkbox; frozen idempotency",async()=>{
  const f=fixture({model,failFirst:true});await f.match();
  f.button("Ürün artır").props.onClick();f.button("Ürün artır").props.onClick();
