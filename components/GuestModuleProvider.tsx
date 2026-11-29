@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { CustomerVenueModules } from "@/lib/customerVenueModules";
+import { loadCustomerVenueModules } from "@/lib/customerVenueModulesClient";
 
 type ModuleState = { tenantId: string; data: CustomerVenueModules | null; failed: boolean };
 const GuestModuleContext = createContext<{
@@ -15,25 +16,34 @@ export function GuestModuleProvider({ tenantId, children }: { tenantId: string; 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
-    void (async () => {
+    let controller: AbortController | null = null;
+    let inFlight = false;
+    let lastStarted = -Infinity;
+    const load = async () => {
+      if (cancelled || inFlight || Date.now() - lastStarted < 5000) return;
+      inFlight = true;
+      lastStarted = Date.now();
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 10_000);
       try {
-        const response = await fetch(`/api/guest/modules?tenant=${encodeURIComponent(tenantId)}`, {
-          cache: "no-store", signal: controller.signal,
-        });
-        const result = await response.json();
-        if (!response.ok || result.ok !== true || result.venueSlug !== tenantId ||
-            typeof result.modules?.gamesEnabled !== "boolean" ||
-            typeof result.modules?.loyaltyEnabled !== "boolean") throw new Error("modules-unavailable");
+        const result = await loadCustomerVenueModules(tenantId, controller.signal);
         if (!cancelled) setState({ tenantId, data: result, failed: false });
       } catch {
         if (!cancelled) setState({ tenantId, data: null, failed: true });
       } finally {
         window.clearTimeout(timeout);
+        inFlight = false;
       }
-    })();
-    return () => { cancelled = true; controller.abort(); window.clearTimeout(timeout); };
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    void load();
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true; controller?.abort();
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [attempt, tenantId]);
   const current = state?.tenantId === tenantId ? state : null;
   return (
