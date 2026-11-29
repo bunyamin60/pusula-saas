@@ -8,14 +8,14 @@ import * as nodeCrypto from "node:crypto";
 function load(file,dependencies={}) {
   const {outputText}=ts.transpileModule(fs.readFileSync(new URL(`../${file}`,import.meta.url),"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
-  const exports={};vm.runInNewContext(outputText,{exports,Response,URL,require(name){
+  const exports={};vm.runInNewContext(outputText,{exports,Response,URL,process:{env:{ECONOMY_COOKIE_SECRET:"fixture-only-secret"}},require(name){
     if(!(name in dependencies))throw Error(`Unexpected dependency ${name}`);return dependencies[name];
   }});return exports;
 }
 const codes=load("lib/loyaltyCode.ts"),contract=load("lib/loyaltyRewards.ts",{"@/lib/loyaltyCode":codes});
 const cryptoServer=load("lib/loyaltyCodeServer.ts",{"server-only":{},"node:crypto":nodeCrypto,"@/lib/loyaltyCode":codes});
 const member="11111111-1111-4111-8111-111111111111",reward="22222222-2222-4222-8222-222222222222",key="33333333-3333-4333-8333-333333333333";
-const guest="44444444-4444-4444-8444-444444444444",code="0123456789ABCDEF";
+const guest="44444444-4444-4444-8444-444444444444",code="012345";
 const redemption={customerCode:code,rewardId:reward,idempotencyKey:key,redemptionReference:"Use 1",ownerConfirmed:true};
 const campaign={stampGoal:5,rewardDescription:"Gift",campaignModel:"PER_ITEM",ownerConfirmed:true};
 const rights={ok:true,venueSlug:"venue_a",availableRewardsCount:1,availableRewards:[{rewardId:reward,stampGoal:5,
@@ -31,8 +31,8 @@ function fixture(options={}) {
     }};return q;},
     async rpc(name,args){calls.push({name,args});if(options.error)return{data:null,error:options.error};
       if(name==="redeem_loyalty_reward_with_code"){
-        assert.equal(args.p_venue_member_id,member);assert.equal(args.p_code_hash,cryptoServer.hashLoyaltyCode(code));
-        assert.equal(args.p_reward_id,reward);assert.equal(args.p_idempotency_key,key);assert.equal(args.p_redemption_reference,"Use 1");
+        assert.equal(args.p_venue_member_id,member);assert.equal(args.p_code_hash,cryptoServer.hashLoyaltyCode(code,"venue_a"));
+        assert.equal(args.p_reward_id,reward);assert.equal(args.p_idempotency_key,key);assert.equal(args.p_redemption_reference,"redemption:"+key);
         assert.deepEqual(Object.keys(args).sort(),["p_venue_member_id","p_code_hash","p_reward_id","p_idempotency_key","p_redemption_reference"].sort());
         return{data:{ok:true,duplicate:options.duplicate??false,rewardId:reward,stampCost:5,rewardDescription:"Old gift"},error:null};
       }

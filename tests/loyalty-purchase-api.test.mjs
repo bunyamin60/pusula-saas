@@ -10,7 +10,7 @@ function load(file, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports, Response, URL,
+  vm.runInNewContext(outputText, { exports, Response, URL, process: { env: { ECONOMY_COOKIE_SECRET: "fixture-only-secret" } },
     require(name) {
       if (!(name in dependencies)) throw Error(`Unexpected dependency: ${name}`);
       return dependencies[name];
@@ -21,7 +21,7 @@ function load(file, dependencies = {}) {
 const codeContract = load("lib/loyaltyCode.ts");
 const codeServer = load("lib/loyaltyCodeServer.ts", { "server-only": {}, "node:crypto": nodeCrypto, "@/lib/loyaltyCode": codeContract });
 const contract = load("lib/loyaltyPurchase.ts", { "@/lib/loyaltyCode": codeContract });
-const customerCode = "0123456789ABCDEF";
+const customerCode = "012345";
 const key = "22222222-2222-4222-8222-222222222222";
 const member = "33333333-3333-4333-8333-333333333333";
 const valid = { customerCode, expectedCampaignModel: "PER_PURCHASE", idempotencyKey: key, purchaseReference: "Receipt A", eligibleItemCount: 3, ownerConfirmed: true };
@@ -56,10 +56,10 @@ function fixture(options = {}) {
       calls.push({ name, args });
       assert.ok(["award_loyalty_stamp_with_code", "preview_loyalty_customer_code"].includes(name));
       assert.equal(args.p_venue_member_id, member);
-      assert.equal(args.p_code_hash, codeServer.hashLoyaltyCode(customerCode));
+      assert.equal(args.p_code_hash, codeServer.hashLoyaltyCode(customerCode, "venue_a"));
       if (name === "preview_loyalty_customer_code") return options.rpcError ? { data: null, error: options.rpcError } : { data: { ok: true, customerName: "Test", campaignModel: "PER_PURCHASE", stampGoal: 6, balance: 0, expiresAt: "2030-01-01" }, error: null };
       assert.equal(args.p_idempotency_key, key);
-      assert.equal(args.p_purchase_reference, "Receipt A");
+      assert.equal(args.p_purchase_reference, "purchase:"+key);
       assert.equal(Object.keys(args).sort().join(","),
         ["p_venue_member_id", "p_code_hash", "p_idempotency_key", "p_purchase_reference", "p_eligible_item_count", "p_expected_campaign_model"].sort().join(","));
       return options.rpcError ? { data: null, error: options.rpcError } : {
@@ -187,7 +187,7 @@ test("unexpected DB errors are sanitized and transient conflicts require an expl
 for (const options of [{}, { anonymous: true }, { role: "staff" }, { customer: true }]) {
   test(`code preview is owner-only and exposes no stable account ID: ${JSON.stringify(options)}`, async () => {
     const f = fixture(options);
-    const response = await f.request({ customerCode: customerCode.toLowerCase().match(/.{4}/g).join("-") }, { preview: true });
+    const response = await f.request({ customerCode: customerCode.toLowerCase().match(/.{3}/g).join("-") }, { preview: true });
     assert.equal(response.status, options.anonymous ? 401 : options.role || options.customer ? 403 : 200);
     const result = await response.json();
     assert.equal(result.playerAccountId, undefined); assert.equal(result.player_account_id, undefined);
@@ -237,8 +237,8 @@ function customerFixture(options = {}) {
 for (const playerSession of [false,true]) test(`customer code uses signed cookie and separate player session: ${playerSession}`, async () => {
   const f = customerFixture({ playerSession }); const response = await f.request();
   assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "private, no-store");
-  const body = await response.json(); assert.match(body.code, /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}$/);
-  assert.equal(f.calls[0].p_code_hash, codeServer.hashLoyaltyCode(body.code)); assert.equal(body.playerAccountId, undefined);
+  const body = await response.json(); assert.match(body.code, /^[0-9]{6}$/);
+  assert.equal(f.calls[0].p_code_hash, codeServer.hashLoyaltyCode(body.code, "venue_a")); assert.equal(body.playerAccountId, undefined);
 });
 test("customer cannot select guest/player/expiry or issue with a new unsigned identity", async () => {
   for (const field of ["guestId", "playerAccountId", "expiresAt", "playerSessionId"]) {

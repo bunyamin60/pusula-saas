@@ -1,8 +1,11 @@
 import type { CustomerLoyaltyCard } from "@/lib/customerVenueModules";
+import { parseLoyaltyRewards } from "@/lib/loyaltyRewards";
 
 export function parseCustomerLoyaltyCard(value: unknown): CustomerLoyaltyCard | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
+  const rewards = parseLoyaltyRewards(row);
+  if (!rewards) return null;
   if (typeof row.venueSlug !== "string" || !row.venueSlug ||
       typeof row.venueName !== "string" || !row.venueName.trim() ||
       typeof row.stampGoal !== "number" || !Number.isInteger(row.stampGoal) || row.stampGoal < 1 || row.stampGoal > 30 ||
@@ -12,7 +15,7 @@ export function parseCustomerLoyaltyCard(value: unknown): CustomerLoyaltyCard | 
       (row.campaignModel !== "PER_ITEM" && row.campaignModel !== "PER_PURCHASE") ||
       typeof row.checkedAt !== "string" || !Number.isFinite(Date.parse(row.checkedAt))) return null;
   // Explicit public projection: never forward RPC internals/identity fields.
-  return { venueSlug: row.venueSlug, venueName: row.venueName, stampGoal: row.stampGoal,
+  return { ...rewards, venueSlug: row.venueSlug, venueName: row.venueName, stampGoal: row.stampGoal,
     stampCount: row.stampCount, hasAccount: row.hasAccount, rewardDescription: row.rewardDescription,
     campaignModel: row.campaignModel, checkedAt: row.checkedAt };
 }

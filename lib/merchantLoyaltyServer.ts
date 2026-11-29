@@ -21,12 +21,16 @@ export async function merchantLoyaltyContext(request: Request) {
     .eq("venue_id", auth.access.venue.id).eq("user_id", auth.access.userId).eq("role", "owner").maybeSingle();
   if (error) throw new LoyaltyError("loyalty-membership-unavailable", 503);
   if (!data || typeof data.id !== "string") throw new LoyaltyError("unauthorized", 403);
-  return { client, memberId: data.id };
+  return { client, memberId: data.id, venueSlug: auth.access.venue.slug };
+}
+export function assertLoyaltyResult(data: { ok?: boolean; reason?: string } | null) {
+  if (data?.ok !== true) throw Object.assign(new Error(data?.reason ?? "loyalty-purchase-failed"), { code: "P0001" });
 }
 export function loyaltyFailure(error: unknown) {
   if (error instanceof LoyaltyError) return loyaltyJSON({ ok: false, reason: error.reason }, error.status);
   const e = error as { code?: string; message?: string } | null;
   const statuses: Record<string, number> = {
+    "loyalty-code-attempt-limit": 429,
     "loyalty-auth-required": 401, "loyalty-owner-required": 403, "loyalty-self-award-forbidden": 403,
     "loyalty-venue-inactive": 403, "loyalty-module-disabled": 403, "loyalty-player-not-found": 404,
     "loyalty-invalid-request": 400, "loyalty-invalid-quantity": 400, "loyalty-idempotency-conflict": 409,

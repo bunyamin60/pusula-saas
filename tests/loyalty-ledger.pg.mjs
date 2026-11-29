@@ -851,6 +851,37 @@ try {
     const f=json("select json_build_object('definer',prosecdef,'config',proconfig)from pg_proc where oid='public.redeem_loyalty_reward_with_code(uuid,text,uuid,uuid,text)'::regprocedure;");
     assert.equal(f.definer,true);assert.ok(f.config.includes('search_path=""'));
   });
+
+  sql(fs.readFileSync(new URL("20261129120000_v2_loyalty_short_codes_rewards.sql", dir),"utf8"));
+  let shortFixture;
+  await check("short codes: retained balances/rewards project atomically into customer card and cashier",()=>{
+    const f=earn(6,3);shortFixture=f;
+    assert.equal(f.receipt.customer.balance,0);assert.equal(f.receipt.customer.availableRewardsCount,2);
+    const card=json(`begin;set local role service_role;select public.read_guest_loyalty_card('${f.p}');commit;`);
+    assert.equal(card.availableRewardsCount,2);assert.equal(card.availableRewards.length,2);
+  });
+  await check("short codes: active collision rejected, consumed digits reusable, exact older receipt still recovers",()=>{
+    const f=shortFixture,q=codeCustomer();issue(q,null,f.stampCode);
+    const other=codeCustomer();rejects(`begin;set local role service_role;select public.issue_loyalty_customer_code('${other}','loyalty_a','${f.stampCode}');commit;`,"loyalty-code-collision");
+    assert.equal(codeAward(f.stampCode,f.key,f.ref,6,member,owner,"PER_ITEM").duplicate,true);
+    assert.equal(balance(q),0);assert.equal(rights(f.p).length,2);
+    const r=codeAward(f.stampCode,randomUUID(),randomUUID(),1,member,owner,"PER_ITEM");assert.equal(r.ok,true);assert.equal(balance(q),1);
+    assert.equal(codeAward(f.stampCode,randomUUID(),randomUUID(),1,member,owner,"PER_ITEM").reason,"loyalty-code-used");
+  });
+  await check("short codes: expired code rejects without awarding or deleting ledger",()=>{
+    const p=codeCustomer(),h=issue(p);
+    sql(`update public.loyalty_customer_codes set created_at=now()-interval '4 minutes',expires_at=now()-interval '1 minute' where code_hash='${h}';`);
+    const r=codeAward(h,randomUUID(),randomUUID(),1,member,owner,"PER_ITEM");assert.equal(r.ok,false);assert.equal(balance(p),0);
+  });
+  await check("short codes: rate-limit persists through failed calls, is owner-scoped and cannot be bypassed via old public functions",()=>{
+    let result;
+    for(let n=0;n<31;n++)result=json(asUser(owner,`select public.preview_loyalty_customer_code('${member}','${hash()}');`));
+    assert.equal(result.reason,"loyalty-code-attempt-limit");
+    const row=json(asUser(owner2,`select public.preview_loyalty_customer_code('${member2}','${hash()}');`));assert.equal(row.reason,"loyalty-code-invalid");
+    for(const fn of ["preview_loyalty_customer_code_limited_internal(uuid,text)","award_loyalty_stamp_with_code_limited_internal(uuid,text,uuid,text,integer,text)","redeem_loyalty_reward_with_code_limited_internal(uuid,text,uuid,uuid,text)"]){
+      assert.equal(sql(`select has_function_privilege('authenticated','public.${fn}','execute');`),"f");
+    }
+  });
   console.log(JSON.stringify({ suite: "isolated PostgreSQL loyalty ledger, codes, balance and rewards", testsPassed: passed, remoteConnections: 0 }));
 } catch (error) {
   console.error(error.message); process.exitCode = 1;

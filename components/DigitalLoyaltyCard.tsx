@@ -39,24 +39,27 @@ export function DigitalLoyaltyCard() {
         if (current === generation) { inFlight = false; controller = null; }
       }
     }
-    function refresh(force = false) {
+    function refresh(force = false, background = false) {
       if (disposed || (inFlight && !force)) return;
       if (force) controller?.abort();
-      setLoaded({ tenantId, state: { status: "loading" } });
+      if (!background) setLoaded({ tenantId, state: { status: "loading" } });
       void load();
     }
-    const onFocus = () => { if (document.visibilityState === "visible") refresh(); };
+    const onFocus = () => { if (document.visibilityState === "visible") refresh(false, true); };
     const onIdentity = () => refresh(true);
     // Storage is only an invalidation signal, never a source of identity/balance.
     const onStorage = (event: StorageEvent) => { if (event.key === "customer_profile" || event.key === null) refresh(true); };
     refreshRef.current = () => refresh();
     void load();
+    // Cross-device cashier operations need no client-provided balance signal.
+    const poll = window.setInterval(onFocus, 5000);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     window.addEventListener("customer-profile-changed", onIdentity);
     window.addEventListener("storage", onStorage);
     return () => {
       disposed = true; generation++; controller?.abort(); refreshRef.current = () => {};
+      window.clearInterval(poll);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       window.removeEventListener("customer-profile-changed", onIdentity);
@@ -86,10 +89,7 @@ export function LoyaltyCardView({ state, onRefresh }: { state: LoyaltyCardState;
       {state.status === "error" ? <p role="alert" className="mt-4 text-sm leading-relaxed text-[var(--text-body)]">{customerLoyaltyError(state.reason)}</p> : null}
       {card ? <>
         <p className="mt-4 text-lg font-extrabold text-[var(--text-headline)]">{card.stampCount} / {card.stampGoal} damga</p>
-        <p className="mt-1 text-xs text-[var(--text-body)]">{card.campaignModel === "PER_ITEM" ? "Uygun ürün başına 1 damga" : "Alışveriş başına 1 damga"} · Kasada onaylanır</p>
-        {card.stampCount === 0 ? <p className="mt-3 text-sm text-[var(--text-body)]">{card.hasAccount
-          ? "Şu anda birikmiş damgan yok. Yeni alışverişin kasada onaylandığında burada görünür."
-          : "Henüz damgan yok. İlk alışverişin kasada onaylandığında kartın dolmaya başlayacak."}</p> : null}
+        <p className="mt-1 text-xs text-[var(--text-body)]">{card.campaignModel === "PER_ITEM" ? "Ürün başına 1 damga" : "Alışveriş başına 1 damga"}</p>
         <ol aria-label={`${card.stampCount} / ${card.stampGoal} damga`}
           className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
           {Array.from({ length: card.stampGoal }, (_, index) => (
@@ -106,9 +106,15 @@ export function LoyaltyCardView({ state, onRefresh }: { state: LoyaltyCardState;
           <div className="min-w-0"><h2 className="text-sm font-bold text-[var(--text-headline)]">Kazanılacak ödül</h2>
             <p className="mt-1 break-words text-sm text-[var(--text-body)]">{card.rewardDescription}</p></div>
         </div>
-        {card.stampCount >= card.stampGoal ? <p className="mt-3 text-sm font-bold text-[var(--text-headline)]">Damga hedefin tamamlandı. Ödül kullanımı henüz açık değil.</p> : null}
-        <p className="mt-4 text-xs leading-relaxed text-[var(--text-body)]">Alışveriş damgaları oyun XP’sinden bağımsızdır.</p>
-        <LoyaltyCustomerCode />
+        <div className="mt-4 rounded-2xl border border-[var(--border)] p-4">
+          <h2 className="text-lg font-extrabold">Kullanılabilir ödüllerin: {card.availableRewardsCount}</h2>
+          {card.availableRewardsCount === 0 ? <p className="mt-2 text-sm">Henüz kazanılmış ödülün yok.</p> :
+            <ul className="mt-3 space-y-2">{card.availableRewards.map(reward => <li key={reward.rewardId} className="flex gap-2 text-sm font-bold">
+              <Gift className="size-5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{reward.rewardDescription}</span>
+            </li>)}</ul>}
+          {card.hasMore ? <p className="mt-2 text-xs">Diğer ödüllerin de korunuyor; kasada güncel liste görünür.</p> : null}
+        </div>
+        <LoyaltyCustomerCode revision={`${card.stampCount}:${card.availableRewardsCount}`} />
       </> : null}
     </section>
   );

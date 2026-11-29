@@ -9,10 +9,13 @@ export type LoyaltyCustomerPreview = {
 export function normalizeLoyaltyCode(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 40) return null;
   const code = value.replace(/[\s-]/g, "").toUpperCase();
-  return /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}$/.test(code) ? code : null;
+  // New codes are numeric. Retain parsing for in-flight pre-deployment receipts;
+  // the new cashier never offers a 16-character input and issuance never emits it.
+  return /^[0-9]{6}$/.test(code) || /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}$/.test(code) ? code : null;
 }
 export function loyaltyNotice(reason: string): string {
   const messages: Record<string, string> = {
+    "loyalty-code-attempt-limit": "Çok fazla kod denemesi. Bir dakika bekleyin.",
     "loyalty-code-invalid": "Müşteri kodu geçersiz veya süresi dolmuş. Yeni kod isteyin.",
     "loyalty-code-used": "Bu kod kullanılmış. Yeni işlem için yeni kod gerekir.",
     "loyalty-code-session-required": "Müşterinin masa oturumu güncel değil. Kartını yeniden açmasını isteyin.",

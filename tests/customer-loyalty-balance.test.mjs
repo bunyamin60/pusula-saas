@@ -20,11 +20,12 @@ function load(file, dependencies = {}, globals = {}) {
   } });
   return exports;
 }
-const contract = load("lib/customerLoyalty.ts");
+const codeContract=load("lib/loyaltyCode.ts");const rewardsContract=load("lib/loyaltyRewards.ts",{"@/lib/loyaltyCode":codeContract});
+const contract=load("lib/customerLoyalty.ts",{"@/lib/loyaltyRewards":rewardsContract});
 const common = load("lib/merchantLoyaltyServer.ts", {
   "server-only": {}, "@/lib/merchantAuth": {}, "@/lib/supabase/server": {}, "@/lib/tenant": {},
 });
-const card = { venueSlug: "venue_a", venueName: "Venue A", stampCount: 4, hasAccount: true,
+const card = { availableRewardsCount:0,availableRewards:[],hasMore:false, venueSlug: "venue_a", venueName: "Venue A", stampCount: 4, hasAccount: true,
   stampGoal: 6, rewardDescription: "Bir kahve", campaignModel: "PER_ITEM", checkedAt: "2026-11-24T12:00:00Z" };
 const guest = "11111111-1111-4111-8111-111111111111";
 function fixture(options = {}) {
@@ -130,8 +131,8 @@ test("ready card renders real balance, bounded stamp grid, goal, reward and no D
 });
 test("genuine new-customer zero shows an empty card; account-present zero stays distinguishable",()=>{
   const html=htmlFor({status:"ready",card:{...card,stampCount:0,hasAccount:false}});
-  assert.match(html,/Henüz damgan yok/);assert.equal((html.match(/aria-label="Damga \d+: dolu"/g)??[]).length,0);
-  assert.match(htmlFor({status:"ready",card:{...card,stampCount:0,hasAccount:true}}),/Şu anda birikmiş damgan yok/);
+  assert.match(html,/Henüz kazanılmış ödülün yok/);assert.equal((html.match(/aria-label="Damga \d+: dolu"/g)??[]).length,0);
+  assert.match(htmlFor({status:"ready",card:{...card,stampCount:0,hasAccount:true}}),/Henüz kazanılmış ödülün yok/);
 });
 test("loading/error states show neither zero/stamps nor code issuance; errors have explicit retry",()=>{
   const loading=htmlFor({status:"loading"});assert.match(loading,/yükleniyor/);assert.doesNotMatch(loading,/<li |Kasa kodu oluştur|0 \/ 6/);
@@ -141,11 +142,18 @@ test("loading/error states show neither zero/stamps nor code issuance; errors ha
 test("balances above goal are not clamped or converted into a redemption action",()=>{
   const html=htmlFor({status:"ready",card:{...card,stampCount:12}});
   assert.match(html,/12 \/ 6 damga/);assert.equal((html.match(/<li /g)??[]).length,6);
-  assert.match(html,/Ödül kullanımı henüz açık değil/);
+  assert.match(html,/Kullanılabilir ödüllerin/);
 });
 
 // Event/effect harness, not real-browser acceptance evidence.
 const flush=()=>new Promise(ok=>setImmediate(ok));
+test("earned reward snapshots remain visible when remainder resets to zero",()=>{
+  const rewards=[{rewardId:"11111111-1111-4111-8111-111111111111",stampGoal:3,rewardDescription:"Earlier gift",campaignModel:"PER_ITEM",earnedAt:"2026-11-29"},
+    {rewardId:"22222222-2222-4222-8222-222222222222",stampGoal:3,rewardDescription:"Second gift",campaignModel:"PER_ITEM",earnedAt:"2026-11-29"}];
+  const html=htmlFor({status:"ready",card:{...card,stampGoal:3,stampCount:0,availableRewardsCount:2,availableRewards:rewards}});
+  assert.match(html,/Kullanılabilir ödüllerin: 2/);assert.match(html,/Earlier gift/);assert.match(html,/Second gift/);
+  assert.doesNotMatch(html,/Ödül kullanımı henüz açık değil/);
+});
 function componentFixture() {
   const slots=[],requests=[],windowListeners=new Map(),documentListeners=new Map();let cursor=0,effect=null,cleanup=null,tenant="venue_a",lastDeps=null;
   const react={
@@ -155,7 +163,7 @@ function componentFixture() {
   };
   const {DigitalLoyaltyCard}=load("components/DigitalLoyaltyCard.tsx",{...uiDependencies,react,
     "@/components/DuelProvider":{useDuel:()=>({tenantId:tenant})}}, {
-    window:{setTimeout,clearTimeout,addEventListener:(k,v)=>windowListeners.set(k,v),removeEventListener:k=>windowListeners.delete(k)},
+    window:{setTimeout,clearTimeout,setInterval,clearInterval,addEventListener:(k,v)=>windowListeners.set(k,v),removeEventListener:k=>windowListeners.delete(k)},
     document:{visibilityState:"visible",addEventListener:(k,v)=>documentListeners.set(k,v),removeEventListener:k=>documentListeners.delete(k)},
     fetch:(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,resolve,reject})),
   });
