@@ -13,9 +13,10 @@ export function CustomerHome(props: {
   onEnterLobby: () => void;
   onBackWelcome: () => void;
 }) {
-  const { data, failed, retry } = useGuestModules();
+  const { data, failed, needsTableQr, retry } = useGuestModules();
   if (!data) return <LoadingScreen
-    message={failed ? "İşletme modülleri şu anda doğrulanamıyor. Lütfen tekrar deneyin." : "İşletme hazırlanıyor..."}
+    message={needsTableQr ? "Masa QR’ı gerekli. Devam etmek için masanızdaki QR kodunu okutun."
+      : failed ? "İşletme modülleri şu anda doğrulanamıyor. Lütfen tekrar deneyin." : "İşletme hazırlanıyor..."}
     actionLabel={failed ? "Tekrar dene" : undefined} onAction={failed ? retry : undefined} />;
   const loyaltyOnly = !data.modules.gamesEnabled;
   return (

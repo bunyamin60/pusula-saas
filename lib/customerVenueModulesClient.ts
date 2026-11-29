@@ -10,6 +10,9 @@ export async function loadCustomerVenueModules(
   });
   let response = await read();
   let result = await response.json();
+  if (response.status === 401 && result.reason === "guest-session-required") {
+    throw new Error("table-qr-required");
+  }
   if (response.status === 403 && result.reason === "active_session_required") {
     const renewed = await fetcher("/api/guest/session", {
       method: "POST", credentials: "same-origin", signal,
@@ -17,6 +20,9 @@ export async function loadCustomerVenueModules(
       body: JSON.stringify({ tenantId, action: "touch" }),
     });
     const session = await renewed.json();
+    if (renewed.ok && session.ok === true && !session.table) {
+      throw new Error("table-qr-required");
+    }
     if (!renewed.ok || session.ok !== true || session.table?.venueSlug !== tenantId) {
       throw new Error("modules-unavailable");
     }

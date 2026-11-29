@@ -38,7 +38,11 @@ for (const reason of ["venue-mismatch", "module-disabled", "guest-session-requir
 }
 test("no table cannot be promoted to a module context", async () => {
   const { promise, calls } = await run([stale, [200, { ok: true, table: null }]]);
-  await assert.rejects(promise); assert.equal(calls.length, 2);
+  await assert.rejects(promise, /table-qr-required/); assert.equal(calls.length, 2);
+});
+test("new guest is directed to QR without inventing a table", async () => {
+  const { promise, calls } = await run([[401, { reason: "guest-session-required" }]]);
+  await assert.rejects(promise, /table-qr-required/); assert.equal(calls.length, 1);
 });
 test("renewal cannot cross tenants", async () => {
   const { promise } = await run([stale, [200, { ok: true, table: { venueSlug: "other" } }]]);
