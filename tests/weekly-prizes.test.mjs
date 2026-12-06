@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+import * as crypto from "node:crypto";
+
+function load(file,deps={}) {
+ const {outputText}=ts.transpileModule(fs.readFileSync(new URL("../"+file,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+ const exports={};vm.runInNewContext(outputText,{exports,Response,Request,URL,fetch,require(name){assert.ok(name in deps,"Unexpected dependency: "+name);return deps[name];}});return exports;
+}
+const contract=load("lib/weeklyPrizes.ts");
+const uuid="11111111-1111-4111-8111-111111111111", code="a".repeat(32);
+function fixture(options={}) {
+ const calls=[];const client={from(){const q={select(){return q;},eq(){return q;},async maybeSingle(){return{data:{id:"trusted-member"},error:null};}};return q;},
+ async rpc(name,args){calls.push({name,args});return{data:options.empty?null:{ok:true},error:options.error??null};}};
+ const server=load("lib/weeklyPrizesServer.ts",{"server-only":{},"node:crypto":crypto,
+ "@/lib/merchantAuth":{getMerchantAuthState:async slug=>({status:options.auth??(slug==="test"?"authorized":"unauthorized"),access:{userId:"real-owner",venue:{id:"trusted-venue"}}})},
+ "@/lib/supabase/server":{createServerSupabaseClient:async()=>client},"@/lib/tenant":{sanitizeTenantId:v=>v&&/^[a-z_]+$/.test(v)?v:null}});
+ const merchant=load("app/api/merchant/weekly-prizes/route.ts",{"@/lib/weeklyPrizes":contract,"@/lib/weeklyPrizesServer":server});
+ const guest=load("app/api/guest/weekly-prizes/route.ts",{"node:crypto":crypto,"@/lib/weeklyPrizesServer":server,
+ "@/lib/deviceCookie":{resolveDevice:async()=>({id:"cookie-guest",fresh:options.fresh??false})},
+ "@/lib/playerAccountServer":{resolvePlayerSession:async()=>({sessionId:"cookie-player-session"})},
+ "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>client},"@/lib/guestSessionServer":{isUuid:v=>v===uuid}});
+ const req=(body,origin="http://localhost:3010",venue="test")=>new Request("http://localhost:3010/api/merchant/weekly-prizes?venue="+venue,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json",Origin:origin}:{},body:body?JSON.stringify(body):undefined});
+ return{calls,server,merchant,guest,req};
+}
+const settings={action:"settings",enabled:true,prizeKind:"product",discountPercent:null,description:"Coffee"};
+test("owner settings use authenticated membership, no venue/account authority in payload",async()=>{
+ const f=fixture();assert.equal((await f.merchant.POST(f.req(settings))).status,200);
+ assert.deepEqual({...f.calls[0].args},{p_member:"trusted-member",p_enabled:true,p_kind:"product",p_discount:null,p_description:"Coffee"});
+});
+test("strict input rejects spoofed venue, account, winner, LP, current week and extra trust fields",async()=>{
+ for(const key of ["venueId","playerAccountId","winner","weekStart","trusted","leaguePoints"]){const f=fixture();assert.equal((await f.merchant.POST(f.req({...settings,[key]:uuid}))).status,400);assert.equal(f.calls.length,0);}
+});
+test("discount boundaries and missing terms",()=>{
+ for(const discountPercent of [0,101,2.5,"10",null])assert.equal(contract.parseWeeklyAction({...settings,prizeKind:"discount",discountPercent}),null);
+ for(const discountPercent of [1,100])assert.ok(contract.parseWeeklyAction({...settings,prizeKind:"discount",discountPercent}));
+ assert.equal(contract.parseWeeklyAction({...settings,description:" "}),null);
+});
+test("anonymous, manager, foreign owner denied before RPC",async()=>{
+ for(const auth of ["unauthenticated","unauthorized"]){const f=fixture({auth});assert.equal((await f.merchant.GET(f.req())).status,auth==="unauthenticated"?401:403);assert.equal(f.calls.length,0);}
+ const f=fixture();assert.equal((await f.merchant.POST(f.req(settings,undefined,"foreign"))).status,403);
+});
+test("cross-origin/missing Origin writes rejected",async()=>{
+ const f=fixture();assert.equal((await f.merchant.POST(f.req(settings,"https://evil.example"))).status,403);
+ const req=f.req(settings);req.headers.delete("origin");assert.equal((await f.merchant.POST(req)).status,403);assert.equal(f.calls.length,0);
+});
+test("cashier only sends hashed capability + server member; no arbitrary reward or player selector",async()=>{
+ const f=fixture();assert.equal((await f.merchant.POST(f.req({action:"redeem",code,idempotencyKey:uuid}))).status,200);
+ assert.equal(f.calls[0].name,"redeem_weekly_prize_code");assert.equal(f.calls[0].args.p_hash,f.server.hashWeeklyCode(code));
+ assert.equal(f.calls[0].args.p_member,"trusted-member");assert.equal(f.calls[0].args.p_key,uuid);
+ assert.equal((await f.merchant.POST(f.req({action:"preview",code,prizeId:uuid}))).status,400);
+});
+test("customer reads identity only from signed guest and isolated player session",async()=>{
+ const f=fixture();const r=await f.guest.GET(f.req());assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"private, no-store");
+ assert.deepEqual({...f.calls[0].args},{p_guest:"cookie-guest",p_player_session:"cookie-player-session"});
+});
+test("customer code has 128-bit server randomness and only a hash reaches DB",async()=>{
+ const f=fixture();const r=await f.guest.POST(f.req({prizeId:uuid}));const body=await r.json();assert.equal(r.status,200);assert.match(body.code,/^[0-9a-f]{32}$/);
+ assert.equal(f.calls[0].args.p_hash,f.server.hashWeeklyCode(body.code));assert.equal(f.calls[0].args.p_prize,uuid);
+ assert.equal(body.playerAccountId,undefined);
+});
+test("unsigned guest and forged customer identity rejected",async()=>{
+ const f=fixture({fresh:true});assert.equal((await f.guest.GET(f.req())).status,401);assert.equal(f.calls.length,0);
+ for(const key of ["guestId","venueId","playerAccountId","expiresAt"]){const f=fixture();assert.equal((await f.guest.POST(f.req({prizeId:uuid,[key]:uuid}))).status,400);assert.equal(f.calls.length,0);}
+});
+test("missing schema, disabled games, expired code, replay fail closed",async()=>{
+ for(const [error,status] of [[{code:"PGRST202"},503],[{code:"P0001",message:"weekly-games-required"},403],[{code:"P0001",message:"weekly-invalid-code"},400],[{code:"P0001",message:"weekly-prize-used"},409]]) {
+  const f=fixture({error});assert.equal((await f.merchant.POST(f.req({action:"redeem",code,idempotencyKey:uuid}))).status,status);
+ }
+ const f=fixture({empty:true});assert.equal((await f.guest.GET(f.req())).status,503);
+});
+test("component integration keeps loyalty separate and explicit cashier confirmation",()=>{
+ const panel=fs.readFileSync(new URL("../components/WeeklyPrizePanel.tsx",import.meta.url),"utf8");
+ assert.match(panel,/Ödülü kullandır ve onayla/);assert.match(panel,/Sonraki hafta için kaydet/);assert.match(panel,/pending.current\?\?=/);
+ assert.doesNotMatch(panel,/\/api\/.*loyalty|\/api\/economy/);
+});
+
+// Pending manual acceptance on DEV: use real physical venue GPS, complete a
+// trusted Quiz, wait for the weekly close, then confirm prize issuance, owner
+// redemption and replay rejection. No mocked GPS or seeded reward counts as
+// this acceptance test. Passing isolated tests does not establish full readiness.
+test.todo("MANUAL DEV: real GPS + trusted Quiz -> weekly close -> earned prize -> owner redemption -> replay rejected");

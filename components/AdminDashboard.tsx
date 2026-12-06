@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
   useCallback,
   useEffect,
@@ -11,6 +12,7 @@ import {
 import { useParams } from "next/navigation";
 import { BrandWordmark } from "@/components/BrandWordmark";
 import { MerchantLoyaltyCashier } from "@/components/MerchantLoyaltyCashier";
+import { MerchantWeeklyPrizes } from "@/components/WeeklyPrizePanel";
 import { tenantConfig, type CatalogGameId, type EnabledGames, type GuestPaletteId } from "@/config/tenant.config";
 import { catalogGameEnabled } from "@/lib/catalog";
 import {
@@ -66,7 +68,7 @@ import {
 import { useCampaign } from "@/lib/useCampaign";
 import type { MerchantRole } from "@/lib/merchantAuth";
 
-type DeskTab = "kasa" | "loyalty" | "venue" | "gossip" | "metrics" | "tables";
+type DeskTab = "kasa" | "loyalty" | "weekly" | "venue" | "gossip" | "metrics" | "tables";
 
 const DESK_GAMES: CatalogGameId[] = [
   "draw",
@@ -139,6 +141,7 @@ export function AdminDashboard({
             [
               ["kasa", desk.tabs.kasa],
               ...(merchant ? [["loyalty", "Sadakat"]] as const : []),
+              ...(merchant ? [["weekly", "Haftalık Lig"]] as const : []),
               ["tables", desk.tabs.tables],
               ["venue", desk.tabs.venue],
               ["gossip", desk.tabs.gossip],
@@ -167,6 +170,7 @@ export function AdminDashboard({
       <div className="flex-1 px-5 py-5">
         {tab === "kasa" ? <KasaTab tenantId={tenantId} /> : null}
         {tab === "loyalty" && merchant ? <MerchantLoyaltyCashier key={tenantId} tenantId={tenantId} /> : null}
+        {tab === "weekly" && merchant ? <MerchantWeeklyPrizes key={tenantId} tenantId={tenantId} /> : null}
         {tab === "tables" ? <TablesTab tenantId={tenantId} /> : null}
         {tab === "venue" ? <VenueTab /> : null}
         {tab === "gossip" ? <GossipTab tenantId={tenantId} /> : null}
@@ -393,13 +397,15 @@ function KasaTab({ tenantId }: { tenantId: string }) {
   const [stampBusyId, setStampBusyId] = useState<string | null>(null);
   const [stampNotice, setStampNotice] = useState<string | null>(null);
 
-  const refreshHistory = useCallback(async () => {
-    setHistory(await listTodayRedeemedCoupons(tenantId));
-  }, [tenantId]);
+  const refreshHistory = useCallback(
+    () => listTodayRedeemedCoupons(tenantId).then(setHistory),
+    [tenantId],
+  );
 
-  const refreshStamps = useCallback(async () => {
-    setStampRequests(await listPendingStampRequests(tenantId));
-  }, [tenantId]);
+  const refreshStamps = useCallback(
+    () => listPendingStampRequests(tenantId).then(setStampRequests),
+    [tenantId],
+  );
 
   useEffect(() => {
     void refreshHistory();
@@ -609,6 +615,7 @@ function VenueTab() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
+  const [sourceCampaign, setSourceCampaign] = useState(campaign);
 
   useEffect(() => {
     if (!saved) return;
@@ -616,7 +623,17 @@ function VenueTab() {
     return () => window.clearTimeout(hide);
   }, [saved]);
 
-  useEffect(() => {
+  // Reset the same draft fields when the external campaign changes, before
+  // rendering its children rather than scheduling another render in an effect.
+  if (
+    sourceCampaign.brandName !== campaign.brandName ||
+    sourceCampaign.logoUrl !== campaign.logoUrl ||
+    sourceCampaign.themeConfig !== campaign.themeConfig ||
+    sourceCampaign.hook !== campaign.hook ||
+    sourceCampaign.durationMinutes !== campaign.durationMinutes ||
+    sourceCampaign.enabledGames !== campaign.enabledGames
+  ) {
+    setSourceCampaign(campaign);
     setBrandName(campaign.brandName);
     setLogoUrl(campaign.logoUrl);
     setLogoFailed(false);
@@ -624,14 +641,7 @@ function VenueTab() {
     setHook(campaign.hook);
     setMinutes(clampRewardDuration(campaign.durationMinutes || 20));
     setGames(campaign.enabledGames);
-  }, [
-    campaign.brandName,
-    campaign.logoUrl,
-    campaign.themeConfig,
-    campaign.hook,
-    campaign.durationMinutes,
-    campaign.enabledGames,
-  ]);
+  }
 
   async function persist(nextPalette: GuestPaletteId = paletteId) {
     setSaving(true);
@@ -700,9 +710,13 @@ function VenueTab() {
           <div className="mt-2 flex items-center gap-3">
             <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)]">
               {previewSrc && !logoFailed ? (
-                <img
+                <Image
                   src={previewSrc}
                   alt=""
+                  width={48}
+                  height={48}
+                  unoptimized
+                  loading="eager"
                   className="size-full object-cover"
                   onError={() => setLogoFailed(true)}
                 />
@@ -1037,8 +1051,7 @@ function GossipTab({ tenantId }: { tenantId: string }) {
   const [notice, setNotice] = useState<"published" | "publishError" | "offline" | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
 
-  async function refresh() {
-    const nextQuestion = await fetchActiveQuestion(tenantId);
+  const refresh = useCallback(() => fetchActiveQuestion(tenantId).then(async (nextQuestion) => {
     setQuestion(nextQuestion);
     const [nextAnswers, nextPending] = await Promise.all([
       fetchDailyAnswers(tenantId, {
@@ -1055,7 +1068,7 @@ function GossipTab({ tenantId }: { tenantId: string }) {
     ]);
     setAnswers(nextAnswers);
     setPending(nextPending);
-  }
+  }), [tenantId]);
 
   useEffect(() => {
     void refresh();
@@ -1113,7 +1126,7 @@ function GossipTab({ tenantId }: { tenantId: string }) {
         setAnswers((list) => list.filter((item) => item.id !== id));
       },
     });
-  }, [tenantId]);
+  }, [refresh, tenantId]);
 
   async function publish() {
     setPublishing(true);

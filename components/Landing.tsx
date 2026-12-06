@@ -1,5 +1,7 @@
 "use client";
 
+import { WeeklyCustomerPrizes } from "@/components/WeeklyPrizePanel";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Award, ChevronLeft, Medal, Trophy } from "lucide-react";
@@ -279,6 +281,8 @@ function WeeklyLeagueCard() {
           </p>
         </div>
       </div>
+
+      <WeeklyCustomerPrizes />
 
       {entries == null ? (
         <p className="mt-4 text-center font-sans text-sm font-medium text-[var(--text-body)]">
