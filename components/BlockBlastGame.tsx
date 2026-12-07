@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import { Target, Trophy } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,6 @@ import { useDuel } from "@/components/DuelProvider";
 import { tenantConfig } from "@/config/tenant.config";
 import {
   BLOCK_COLOR_CLASS,
-  BOARD_SIZE,
   LINE_POINTS,
   PLACE_POINTS,
   REWARD_THRESHOLDS,
@@ -16,7 +15,6 @@ import {
   anyTrayPieceFits,
   blastPreview,
   boundingBox,
-  dealTray,
   emptyBoard,
   findFullLines,
   lineClearKeys,
@@ -27,13 +25,9 @@ import {
   type BlockShape,
   type Board,
 } from "@/lib/blockShapes";
-import { readCustomerProfile } from "@/lib/customerProfile";
-import {
-  submitQuizScore,
-  type QuizLeaderboardEntry,
-} from "@/lib/duelLeaderboard";
-import { confirmStampVisit } from "@/lib/stampCard";
-import { getActiveTableLabel } from "@/lib/tableSession";
+import { blastRequest, blastMessage, type BlastAttempt } from "@/lib/blockBlastClient";
+import { BLAST_MAX_MOVES, parseBlastMoves, replayBlast, type BlastMove } from "@/lib/blockBlastRules";
+import { BLOCK_SHAPES } from "@/lib/blockShapes";
 import { writeLobbyRaceFocus, writeLobbyTab, writeVenueHomeView } from "@/lib/venueHome";
 
 const FINGER_LIFT = 50;
@@ -71,6 +65,14 @@ function pieceGap(cell: number): number {
 type TraySlot = BlockShape | null;
 
 type BlastSession = {
+  protocol: 2;
+  attemptId: string;
+  requestKey: string;
+  pieces: number[];
+  moves: BlastMove[];
+  revision: number;
+  expiresAt: string;
+  eligibleForLeague: boolean;
   board: Board;
   tray: TraySlot[];
   score: number;
@@ -157,25 +159,16 @@ function themeConfettiColors(): string[] {
   ].filter(Boolean);
 }
 
-function freshSession(): BlastSession {
-  return {
-    board: emptyBoard(),
-    tray: dealTray(),
-    score: 0,
-    combo: 0,
-    over: false,
-    claimed: [],
-  };
-}
-
-function parseClaimed(parsed: Partial<BlastSession> & { rewarded?: boolean }): number[] {
-  if (Array.isArray(parsed.claimed)) {
-    return parsed.claimed
-      .map((value) => Number(value))
-      .filter((value) => REWARD_THRESHOLDS.includes(value as (typeof REWARD_THRESHOLDS)[number]));
+const pendingStarts = new Map<string, Promise<BlastAttempt>>();
+function restoredSession(a: BlastAttempt, requestKey: string, cached?: Partial<BlastSession>): BlastSession {
+  let moves = a.checkpointMoves;
+  const local = cached?.attemptId === a.attemptId ? parseBlastMoves(cached.moves) : null;
+  if (local && JSON.stringify(local.slice(0,moves.length)) === JSON.stringify(moves)) {
+    try { replayBlast(a.pieces,local); moves=local; } catch { /* Use server checkpoint. */ }
   }
-  if (parsed.rewarded) return [];
-  return [];
+  const replay = replayBlast(a.pieces,moves);
+  return { ...replay, protocol:2, attemptId:a.attemptId, requestKey, pieces:a.pieces, moves, revision:a.revision,
+    expiresAt:a.expiresAt, eligibleForLeague:a.eligibleForLeague, claimed:[] };
 }
 
 function readHigh(tenantId: string): number {
@@ -198,38 +191,6 @@ function writeHigh(tenantId: string, value: number): void {
   }
 }
 
-function readSession(tenantId: string): BlastSession {
-  const fallback = freshSession();
-  if (typeof window === "undefined" || !tenantId) return fallback;
-  try {
-    const raw = window.localStorage.getItem(sessionKey(tenantId));
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<BlastSession>;
-    const board = Array.isArray(parsed.board) ? parsed.board : fallback.board;
-    if (board.length !== BOARD_SIZE) return fallback;
-    const tray = Array.isArray(parsed.tray)
-      ? parsed.tray.slice(0, TRAY_SIZE).map((slot) =>
-          slot && Array.isArray(slot.cells) ? (slot as BlockShape) : null,
-        )
-      : fallback.tray;
-    while (tray.length < TRAY_SIZE) tray.push(null);
-    return {
-      board: board.map((row) =>
-        Array.isArray(row)
-          ? row.map((cell) => (cell ? Number(cell) : 0) as Board[number][number])
-          : Array.from({ length: BOARD_SIZE }, () => 0 as Board[number][number]),
-      ),
-      tray,
-      score: Math.max(0, Number(parsed.score) || 0),
-      combo: Math.max(0, Number(parsed.combo) || 0),
-      over: Boolean(parsed.over),
-      claimed: parseClaimed(parsed),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
 function writeSession(tenantId: string, session: BlastSession): void {
   if (typeof window === "undefined" || !tenantId) return;
   try {
@@ -237,15 +198,6 @@ function writeSession(tenantId: string, session: BlastSession): void {
   } catch {
     // ignore
   }
-}
-
-function scoreNickname(tenantId: string): string {
-  const profile = readCustomerProfile();
-  if (profile?.name) return profile.name;
-  return tenantConfig.copy.duel.guestPlayer.replace(
-    "{table}",
-    getActiveTableLabel(tenantId),
-  );
 }
 
 export function BlockBlastGame({
@@ -267,7 +219,6 @@ export function BlockBlastGame({
   const [impact, setImpact] = useState<"pop" | "shake" | null>(null);
   const [cell, setCell] = useState<CellMetrics>(DEFAULT_CELL);
   const cellRef = useRef(cell);
-  cellRef.current = cell;
   const boardRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [boardPx, setBoardPx] = useState(280);
@@ -280,13 +231,23 @@ export function BlockBlastGame({
   const savedOverRef = useRef(false);
   const unbindDragRef = useRef<() => void>(() => undefined);
   const trayRef = useRef<HTMLDivElement | null>(null);
-  const [overEntry, setOverEntry] = useState<QuizLeaderboardEntry | null>(null);
+  const [overEntry, setOverEntry] = useState<{rank:number} | null>(null);
   const [overRankReady, setOverRankReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  sessionRef.current = session;
+  const [networkError,setNetworkError] = useState("");
+  const [scoreNotice,setScoreNotice] = useState("");
+  const [retryEpoch,setRetryEpoch] = useState(0);
+  const batchRef = useRef("");
+  const startKeyRef = useRef<{tenant:string;key:string}|null>(null);
+  const mountedRef = useRef(true);
+  useEffect(()=>{
+    mountedRef.current=true;
+    return()=>{mountedRef.current=false;unbindDragRef.current();};
+  },[]);
 
   const persist = useCallback(
     (next: BlastSession) => {
+      if(!mountedRef.current)return;
       sessionRef.current = next;
       writeSession(tenantId, next);
       setSession(next);
@@ -329,12 +290,37 @@ export function BlockBlastGame({
   }, []);
 
   useEffect(() => {
-    const next = readSession(tenantId);
-    setSession(next);
-    setHigh(Math.max(readHigh(tenantId), next.score));
-    claimedRef.current = next.claimed;
-    savedOverRef.current = next.over;
+    let alive=true;
+    let cached:Partial<BlastSession>={};
+    try { cached=JSON.parse(window.localStorage.getItem(sessionKey(tenantId))??"{}"); } catch { /* Old cache is not trusted. */ }
+    const requestKey=cached.protocol===2 && typeof cached.requestKey==="string" && /^[0-9a-f-]{36}$/i.test(cached.requestKey) ? cached.requestKey
+      : startKeyRef.current?.tenant===tenantId ? startKeyRef.current.key : crypto.randomUUID();
+    startKeyRef.current={tenant:tenantId,key:requestKey};
+    try{window.localStorage.setItem(sessionKey(tenantId),JSON.stringify({...cached,protocol:2,requestKey}));}catch{/* Storage is optional; server identity is authoritative. */}
+    const key=`${tenantId}:${requestKey}`;
+    let pending=pendingStarts.get(key);
+    if(!pending){pending=blastRequest({action:"start",requestKey}).finally(()=>pendingStarts.delete(key));pendingStarts.set(key,pending);}
+    void pending.then(a=>{
+      if(!alive)return;
+      const next=restoredSession(a,requestKey,cached);
+      sessionRef.current=next;setSession(next);writeSession(tenantId,next);
+      setHigh(Math.max(readHigh(tenantId),next.score));claimedRef.current=[];savedOverRef.current=false;
+    }).catch(e=>{if(alive)setNetworkError(blastMessage(e));});
+    return()=>{alive=false;};
   }, [tenantId]);
+
+  const batchKey=session && !session.over && session.moves.length===session.pieces.length && session.tray.every(p=>p===null) ? `${session.attemptId}:${session.moves.length}` : "";
+  useEffect(()=>{
+    const session=sessionRef.current;
+    if(!session||session.over||session.tray.some(Boolean)||session.moves.length!==session.pieces.length||session.moves.length>=BLAST_MAX_MOVES)return;
+    const key=`${session.attemptId}:${session.moves.length}:${retryEpoch}`;
+    if(batchRef.current===key)return;batchRef.current=key;
+    let alive=true;
+    void blastRequest({action:"batch",attemptId:session.attemptId,moves:session.moves}).then(a=>{
+      if(alive){persist(restoredSession(a,session.requestKey,session));setNetworkError("");}
+    }).catch(e=>{if(alive)setNetworkError(blastMessage(e));});
+    return()=>{alive=false;};
+  },[batchKey,persist,retryEpoch]);
 
   useEffect(() => {
     measureStage();
@@ -364,23 +350,6 @@ export function BlockBlastGame({
       window.removeEventListener("scroll", measure, true);
     };
   }, [measure, boardPx, session?.over]);
-
-  useEffect(() => {
-    const root = trayRef.current;
-    if (!root) return;
-    const down = (event: PointerEvent) => {
-      const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(
-        "[data-tray-slot]",
-      );
-      if (!button || !root.contains(button)) return;
-      const slot = Number(button.dataset.traySlot);
-      const shape = sessionRef.current?.tray[slot];
-      if (!shape || Number.isNaN(slot)) return;
-      startDrag(event, slot, shape, button);
-    };
-    root.addEventListener("pointerdown", down);
-    return () => root.removeEventListener("pointerdown", down);
-  }, [session?.tray]);
 
   const spawnFloat = useCallback((text: string, hot: boolean, x: number, y: number) => {
     const id = (floatId.current += 1);
@@ -455,29 +424,11 @@ export function BlockBlastGame({
   useEffect(() => {
     if (!session?.over || savedOverRef.current) return;
     savedOverRef.current = true;
-    setOverRankReady(false);
-    setOverEntry(null);
-    void submitQuizScore({
-      tenantId,
-      clientId: player.clientId,
-      nickname: scoreNickname(tenantId),
-      avatar: player.avatar,
-      avatarUrl: readCustomerProfile()?.avatarUrl,
-      score: session.score,
-      gameType: "blockblast",
-      tableId: getActiveTableLabel(tenantId),
-    }).then((entry) => {
-      setOverEntry(entry);
-      setOverRankReady(true);
-    });
-    void confirmStampVisit({
-      tenantId,
-      clientId: player.clientId,
-      tableId: getActiveTableLabel(tenantId),
-      activityName: "blockblast",
-      score: session.score,
-    });
-  }, [player.avatar, player.clientId, session, tenantId]);
+    void blastRequest({action:"complete",attemptId:session.attemptId,moves:session.moves}).then(a=>{
+      setOverEntry(a.entry??null);setOverRankReady(true);setNetworkError("");
+      setScoreNotice(a.receipt?.accepted ? "" : a.receipt?.reason==="cooldown" ? "Bekleme süresi nedeniyle yeni skor eklenmedi." : "Bu oyun lig ve XP'ye eklenmedi; mekan doğrulaması gerekli.");
+    }).catch(e=>{setNetworkError(blastMessage(e));setOverRankReady(true);});
+  }, [retryEpoch, session]);
 
   function readCellMetrics(): CellMetrics {
     const origin = boardRef.current?.querySelector<HTMLElement>("[data-cell='0-0']");
@@ -520,16 +471,21 @@ export function BlockBlastGame({
     unbindDragRef.current = () => undefined;
   }
 
-  function finishPlace(nextBoard: Board, nextTray: TraySlot[], gained: number, combo: number) {
+  function finishPlace(nextBoard: Board, nextTray: TraySlot[], gained: number, combo: number, moves: BlastMove[]) {
+    const current=sessionRef.current;if(!current)return;
     let tray = nextTray;
-    if (tray.every((slot) => slot == null)) tray = dealTray();
-    const over = !anyTrayPieceFits(nextBoard, tray);
+    if (tray.every((slot) => slot == null)) tray = current.pieces.slice(moves.length,moves.length+TRAY_SIZE).map(i=>BLOCK_SHAPES[i]);
+    if(tray.length===0)tray=[null,null,null];
+    const needsPieces=tray.every(p=>p===null);
+    const over = moves.length>=BLAST_MAX_MOVES || (!needsPieces&&!anyTrayPieceFits(nextBoard, tray));
     persist({
+      ...current,
       board: nextBoard,
       tray,
       score: gained,
       combo,
       over,
+      moves,
       claimed: sessionRef.current?.claimed ?? [],
     });
   }
@@ -579,11 +535,12 @@ export function BlockBlastGame({
     const lines = findFullLines(placed);
     const lineCount = lines.rows.length + lines.cols.length;
     const placeScore = state.shape.cells.length * PLACE_POINTS;
+    const moves=[...current.moves,{slot:state.slot,row:snapped.origin.row,col:snapped.origin.col}];
     dragRef.current = null;
     setDrag(null);
 
     if (lineCount === 0) {
-      finishPlace(placed, tray, current.score + placeScore, 0);
+      finishPlace(placed, tray, current.score + placeScore, 0, moves);
       return;
     }
 
@@ -600,6 +557,7 @@ export function BlockBlastGame({
       tray,
       score: current.score + placeScore + burst,
       combo,
+      moves,
       over: false,
       claimed: current.claimed,
     });
@@ -613,7 +571,7 @@ export function BlockBlastGame({
       const cleared = clearLines(placed, lines.rows, lines.cols);
       setClearing([]);
       busyRef.current = false;
-      finishPlace(cleared, tray, latest.score, combo);
+      finishPlace(cleared, tray, latest.score, combo, moves);
     }, CLEAR_MS);
   }
 
@@ -740,8 +698,22 @@ export function BlockBlastGame({
     endPointer(event, event.currentTarget);
   }
 
+  const trayPointerDown = useEffectEvent((event: PointerEvent) => {
+    const root=trayRef.current;
+    const button=(event.target as HTMLElement|null)?.closest<HTMLButtonElement>("[data-tray-slot]");
+    if(!root||!button||!root.contains(button))return;
+    const slot=Number(button.dataset.traySlot),shape=sessionRef.current?.tray[slot];
+    if(shape&&!Number.isNaN(slot))startDrag(event,slot,shape,button);
+  });
+  useEffect(()=>{
+    const root=trayRef.current;if(!root)return;
+    const down=(event:PointerEvent)=>trayPointerDown(event);
+    root.addEventListener("pointerdown",down);
+    return()=>root.removeEventListener("pointerdown",down);
+  },[session?.tray]);
+
   if (!session) {
-    return <div className="flex flex-1 items-center justify-center" />;
+    return <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center"><p>{networkError||"Oyun hazırlanıyor..."}</p>{networkError?<button onClick={onReset} className="rounded-xl bg-[var(--btn-primary)] px-4 py-3 font-bold">Yeni oyun / tekrar dene</button>:null}</div>;
   }
 
   const hover =
@@ -764,6 +736,8 @@ export function BlockBlastGame({
       }`}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {!session.eligibleForLeague?<p className="text-center text-[10px]">Mekan doğrulaması olmadan lig ve XP kazanılamaz.</p>:null}
+        {batchKey?<p className="text-center text-xs">{networkError||"Parçalar yükleniyor..."}{networkError?<button className="ml-2 underline" onClick={()=>setRetryEpoch(n=>n+1)}>Tekrar dene</button>:null}</p>:null}
         <div className="grid shrink-0 grid-cols-3 items-center px-1">
           <p className="flex items-center gap-1 font-sans text-sm font-extrabold tabular-nums text-[var(--text-headline)]">
             <Trophy className="size-3.5 shrink-0 text-[var(--btn-primary)]" aria-hidden />
@@ -932,8 +906,9 @@ export function BlockBlastGame({
                     "{rank}",
                     String(overEntry.rank),
                   )
-                : copy.rankFallback}
+                : networkError || scoreNotice || (overRankReady ? copy.rankFallback : "Skor doğrulanıyor...")}
             </p>
+            {networkError?<button className="mt-2 underline" onClick={()=>{savedOverRef.current=false;setRetryEpoch(n=>n+1);}}>Tekrar doğrula</button>:null}
             {session.claimed.length > 0 ? (
               <p className="mt-2 font-sans text-xs font-bold text-[var(--text-headline)]">
                 {copy.rewardLead}

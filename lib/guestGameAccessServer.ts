@@ -41,6 +41,7 @@ export async function requireGuestGames(
 export function throwGameAccrualError(error: unknown): never {
   const candidate = error as { code?: string; message?: string } | null;
   const statuses: Record<string, number> = {
+    "server_authoritative_submission_required": 400,
     "active_session_required": 403,
     "venue_verification_required": 403,
     "module-disabled": 403,
