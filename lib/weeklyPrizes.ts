@@ -6,13 +6,16 @@ export type WeeklyTerms = {
   description: string | null;
   endsAt?: string;
 };
+import type { GameRewardScope, GameRewardTerms } from "@/lib/gameRewards";
+
 export type WeeklyPrize = {
-  id: string; weekStart: string; prizeKind: "product" | "discount";
+  id: string; weekStart: string | null; prizeKind: "product" | "discount";
   discountPercent: number | null; description: string; redeemed: boolean;
+  scope?: GameRewardScope; validUntil?: string | null; expired?: boolean;
 };
 export type WeeklyOwnerState = { current: WeeklyTerms; next: WeeklyTerms };
-export type WeeklyCustomerState = { current: WeeklyTerms; prizes: WeeklyPrize[] };
-export type WeeklyPreview = { description: string; prizeKind: "product" | "discount"; discountPercent: number | null; weekStart: string; expiresAt: string };
+export type WeeklyCustomerState = { current: WeeklyTerms; prizes: WeeklyPrize[]; games?: Record<"quiz" | "blockblast", GameRewardTerms> };
+export type WeeklyPreview = { description: string; prizeKind: "product" | "discount"; discountPercent: number | null; weekStart: string | null; expiresAt: string; scope?: GameRewardScope; validUntil?: string | null };
 export function weeklyPrizeLabel(terms: Pick<WeeklyTerms,"prizeKind"|"discountPercent"|"description">) {
   return terms.prizeKind === "discount" ? `%${terms.discountPercent} indirim · ${terms.description}` : terms.description ?? "Ödül yok";
 }
@@ -54,6 +57,7 @@ export function weeklyError(error: unknown): string {
   const messages: Record<string,string> = {
     "weekly-invalid-code": "Kod geçersiz veya süresi dolmuş. Müşteriden yeni lig ödülü kodu isteyin.",
     "weekly-prize-used": "Bu lig ödülü zaten kullanıldı.",
+    "weekly-prize-expired": "Bu ödülün geçerlilik süresi doldu.",
     "weekly-games-required": "Haftalık lig için oyun paketi gerekli.",
     "weekly-session-required": "Bu işletmenin masa QR'ından yeniden giriş yapın.",
     "weekly-player-auth-required": "Hesabınızı Google ile yeniden doğrulayın.",

@@ -30,7 +30,7 @@ export function weeklyFailure(error: unknown) {
   const statuses: Record<string,number> = {
     "weekly-owner-required":403,"weekly-games-required":403,"weekly-session-required":403,"weekly-player-auth-required":401,
     "weekly-invalid-request":400,"weekly-invalid-code":400,"weekly-prize-not-found":404,"weekly-prize-used":409,
-    "weekly-idempotency-conflict":409,"weekly-code-throttled":429,"module-settings-unavailable":503,
+    "weekly-idempotency-conflict":409,"weekly-code-throttled":429,"module-settings-unavailable":503,"weekly-prize-expired":409,
   };
   if (e?.code === "P0001" && e.message && statuses[e.message]) return weeklyJSON({ok:false,reason:e.message},statuses[e.message]);
   if (e?.code && ["40001","40P01","55P03","23505"].includes(e.code)) return weeklyJSON({ok:false,reason:"weekly-retry-required"},409);

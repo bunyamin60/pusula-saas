@@ -44,7 +44,7 @@ export function GameContainer({
   const { tenantId, player } = useDuel();
   const table = getActiveTableLabel(tenantId) || shell.tableFallback;
   const rewardCopy = tenantConfig.copy.playReward;
-  const { elapsedSeconds, progress, isUnlocked, redeemedAt, openClaim } = usePlayReward();
+  const { elapsedSeconds, progress, isUnlocked, redeemedAt, openClaim, rewardEnabled } = usePlayReward();
   const clock = formatPlayClock(elapsedSeconds);
   const rewardReady = isUnlocked && !redeemedAt;
   const [mounted, setMounted] = useState(false);
@@ -118,20 +118,20 @@ export function GameContainer({
               </button>
             ) : null}
             <div className="flex items-center gap-1.5">
-              <AnalogFillClock
+              {rewardEnabled && <AnalogFillClock
                 progress={mounted ? progress : 0}
                 label={mounted ? clock : "00:00"}
-              />
+              />}
               <div className="text-right">
                 <p className="font-sans text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-body)]">
                   {table}
                 </p>
-                <p
+                {rewardEnabled && <p
                   suppressHydrationWarning
                   className="font-sans text-sm font-semibold tabular-nums text-[var(--text-headline)]"
                 >
                   {mounted ? clock : "00:00"}
-                </p>
+                </p>}
               </div>
             </div>
           </div>

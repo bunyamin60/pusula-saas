@@ -60,9 +60,9 @@ export function PlayRewardProvider({
   }, []);
 
   useEffect(() => {
-    if (!tenantId || !timer.isUnlocked || timer.claimedCode) return;
+    if (!tenantId || !timer.isUnlocked || timer.claimedCode || timer.playPrize) return;
     void syncPlayHeartbeat(tenantId, false);
-  }, [tenantId, timer.claimedCode, timer.isUnlocked]);
+  }, [tenantId, timer.claimedCode, timer.isUnlocked, timer.playPrize]);
 
   // When kasa redeems the code, hide it on this device without a reload.
   useEffect(() => {

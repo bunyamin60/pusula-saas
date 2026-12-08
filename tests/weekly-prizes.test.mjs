@@ -10,6 +10,7 @@ function load(file,deps={}) {
  const exports={};vm.runInNewContext(outputText,{exports,Response,Request,URL,fetch,require(name){assert.ok(name in deps,"Unexpected dependency: "+name);return deps[name];}});return exports;
 }
 const contract=load("lib/weeklyPrizes.ts");
+const gameRewards=load("lib/gameRewards.ts");
 const uuid="11111111-1111-4111-8111-111111111111", code="a".repeat(32);
 function fixture(options={}) {
  const calls=[];const client={from(){const q={select(){return q;},eq(){return q;},async maybeSingle(){return{data:{id:"trusted-member"},error:null};}};return q;},
@@ -18,12 +19,13 @@ function fixture(options={}) {
  "@/lib/merchantAuth":{getMerchantAuthState:async slug=>({status:options.auth??(slug==="test"?"authorized":"unauthorized"),access:{userId:"real-owner",venue:{id:"trusted-venue"}}})},
  "@/lib/supabase/server":{createServerSupabaseClient:async()=>client},"@/lib/tenant":{sanitizeTenantId:v=>v&&/^[a-z_]+$/.test(v)?v:null}});
  const merchant=load("app/api/merchant/weekly-prizes/route.ts",{"@/lib/weeklyPrizes":contract,"@/lib/weeklyPrizesServer":server});
+ const gameSettings=load("app/api/merchant/game-rewards/route.ts",{"@/lib/gameRewards":gameRewards,"@/lib/weeklyPrizesServer":server});
  const guest=load("app/api/guest/weekly-prizes/route.ts",{"node:crypto":crypto,"@/lib/weeklyPrizesServer":server,
  "@/lib/deviceCookie":{resolveDevice:async()=>({id:"cookie-guest",fresh:options.fresh??false})},
  "@/lib/playerAccountServer":{resolvePlayerSession:async()=>({sessionId:"cookie-player-session"})},
  "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>client},"@/lib/guestSessionServer":{isUuid:v=>v===uuid}});
  const req=(body,origin="http://localhost:3010",venue="test")=>new Request("http://localhost:3010/api/merchant/weekly-prizes?venue="+venue,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json",Origin:origin}:{},body:body?JSON.stringify(body):undefined});
- return{calls,server,merchant,guest,req};
+ return{calls,server,merchant,guest,req,gameSettings};
 }
 const settings={action:"settings",enabled:true,prizeKind:"product",discountPercent:null,description:"Coffee"};
 test("owner settings use authenticated membership, no venue/account authority in payload",async()=>{
@@ -73,7 +75,8 @@ test("missing schema, disabled games, expired code, replay fail closed",async()=
 });
 test("component integration keeps loyalty separate and explicit cashier confirmation",()=>{
  const panel=fs.readFileSync(new URL("../components/WeeklyPrizePanel.tsx",import.meta.url),"utf8");
- assert.match(panel,/Ödülü kullandır ve onayla/);assert.match(panel,/Sonraki hafta için kaydet/);assert.match(panel,/pending.current\?\?=/);
+ const settings=fs.readFileSync(new URL("../components/MerchantGameRewards.tsx",import.meta.url),"utf8");
+ assert.match(panel,/Ödülü kullandır ve onayla/);assert.match(settings,/Sonraki hafta için kaydet/);assert.match(panel,/pending.current\?\?=/);
  assert.doesNotMatch(panel,/\/api\/.*loyalty|\/api\/economy/);
 });
 
@@ -82,3 +85,26 @@ test("component integration keeps loyalty separate and explicit cashier confirma
 // redemption and replay rejection. No mocked GPS or seeded reward counts as
 // this acceptance test. Passing isolated tests does not establish full readiness.
 test.todo("MANUAL DEV: real GPS + trusted Quiz -> weekly close -> earned prize -> owner redemption -> replay rejected");
+
+const flexibleTerms = {scope:"quiz", enabled:true, prizeKind:"discount", discountPercent:15, description:"Drinks",
+  targetMinutes:null, validDays:7, totalQuota:12, perPlayerLimit:1};
+test("flexible rewards resolve owner membership on the server and validate the full payload",async()=>{
+ const f=fixture();
+ assert.equal((await f.gameSettings.POST(f.req(flexibleTerms))).status,200);
+ assert.deepEqual({...f.calls[0].args},{p_member:"trusted-member",p_scope:"quiz",p_enabled:true,p_kind:"discount",
+   p_discount:15,p_description:"Drinks",p_target_minutes:null,p_valid_days:7,p_total_quota:12,p_per_player_limit:1});
+ for (const body of [{...flexibleTerms,venueId:uuid},{...flexibleTerms,scope:"unknown"},{...flexibleTerms,totalQuota:0},
+   {...flexibleTerms,validDays:366},{...flexibleTerms,scope:"play",targetMinutes:46},{...flexibleTerms,perPlayerLimit:1.5}]) {
+   assert.equal((await f.gameSettings.POST(f.req(body))).status,400);
+ }
+ assert.equal(f.calls.length,1);
+});
+test("flexible reward settings reject anonymous, cross-tenant and cross-origin access",async()=>{
+ const anonymous=fixture({auth:"unauthenticated"});
+ assert.equal((await anonymous.gameSettings.GET(anonymous.req())).status,401);
+ const f=fixture();
+ assert.equal((await f.gameSettings.POST(f.req(flexibleTerms,undefined,"foreign"))).status,403);
+ assert.equal((await f.gameSettings.POST(f.req(flexibleTerms,"https://evil.example"))).status,403);
+ assert.equal(f.calls.length,0);
+});
+test.todo("MANUAL DEV: real GPS and sufficient play time -> managed ikram and Damak Pusulası -> one owner redemption");

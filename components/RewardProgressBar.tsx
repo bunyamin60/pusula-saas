@@ -25,6 +25,7 @@ export function RewardProgressBar({
     openClaim,
     targetMinutes,
     redeemedAt,
+    rewardEnabled,
   } = usePlayReward();
   const wasUnlocked = useRef(isUnlocked);
   const [burst, setBurst] = useState(false);
@@ -85,6 +86,8 @@ export function RewardProgressBar({
     );
     return readyBar;
   }
+
+  if (!rewardEnabled) return null;
 
   if (compact || embedded) {
     return (

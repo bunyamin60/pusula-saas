@@ -12,6 +12,7 @@ import {
   applyPlayRewardTick,
   formatPlayClock,
   getClientPlayReward,
+  getManagedPlayReward,
   getServerPlayReward,
   isPlayRewardAccrualAllowed,
   playRewardTargetMinutes,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/playReward";
 
 export function useRewardTimer(isGameActive: boolean) {
+  const managed = useSyncExternalStore(subscribePlayReward, getManagedPlayReward, () => null);
   const progress = useSyncExternalStore(
     subscribePlayReward,
     getClientPlayReward,
@@ -35,9 +37,10 @@ export function useRewardTimer(isGameActive: boolean) {
   // Recompute target when admin changes ikram süresi.
   useSyncExternalStore(subscribeToCampaign, getCampaignSettings, getServerCampaign);
 
-  const targetSeconds = playRewardTargetSeconds();
-  const targetMinutes = playRewardTargetMinutes();
-  const elapsedSeconds = Math.min(progress.elapsedSeconds, targetSeconds);
+  const legacyCode = progress.claimedCode && !progress.redeemedAt ? progress.claimedCode : null;
+  const targetSeconds = managed?.targetSeconds ?? playRewardTargetSeconds();
+  const targetMinutes = managed ? targetSeconds / 60 : playRewardTargetMinutes();
+  const elapsedSeconds = Math.min(managed && !legacyCode ? managed.elapsedSeconds : progress.elapsedSeconds, targetSeconds);
   const ratio = targetSeconds > 0 ? elapsedSeconds / targetSeconds : 0;
   const clockLabel = tenantConfig.copy.playReward.clockTemplate
     .replace("{elapsed}", formatPlayClock(elapsedSeconds))
@@ -67,7 +70,7 @@ export function useRewardTimer(isGameActive: boolean) {
     let lastRush = 0;
     const tick = () => {
       const next = applyPlayRewardTick(Date.now(), running());
-      if (!running() || next.claimedCode) return;
+      if (!running() || next.claimedCode || getManagedPlayReward()) return;
       const remaining = targetSeconds - next.elapsedSeconds;
       if (remaining > 15) return;
       const now = Date.now();
@@ -105,15 +108,17 @@ export function useRewardTimer(isGameActive: boolean) {
     targetMinutes,
     remainingSeconds: Math.max(0, targetSeconds - elapsedSeconds),
     progress: Math.min(1, Math.max(0, ratio)),
-    isUnlocked:
+    isUnlocked: managed ? Boolean(managed.prize || legacyCode) :
       Boolean(progress.claimedCode) ||
       (accrualAllowed &&
         (progress.isUnlocked || elapsedSeconds >= Math.max(1, targetSeconds - 1))),
     isGameActive,
-    isPaused: !isGameActive || !accrualAllowed,
-    accrualAllowed,
-    claimedCode: progress.claimedCode,
-    redeemedAt: progress.redeemedAt ?? null,
+    isPaused: !isGameActive || !(managed?.accrualAllowed ?? accrualAllowed),
+    accrualAllowed: managed?.accrualAllowed ?? accrualAllowed,
+    claimedCode: managed ? legacyCode : progress.claimedCode,
+    redeemedAt: managed?.prize ? null : progress.redeemedAt ?? null,
+    playPrize: legacyCode ? null : managed?.prize ?? null,
+    rewardEnabled: managed?.enabled ?? true,
     recipeId: progress.recipeId ?? null,
     clockLabel,
     pausedLabel: tenantConfig.copy.playReward.pausedLabel.replace(

@@ -17,6 +17,7 @@ import {
 import { matchRecipe } from "@/lib/matchRecipe";
 import { getClientPlayReward, getPlayRewardRecipe, syncPlayHeartbeat } from "@/lib/playReward";
 import { useCampaign } from "@/lib/useCampaign";
+import { weeklyError, weeklyPrizeLabel, weeklyRequest } from "@/lib/weeklyPrizes";
 
 type ClaimStep = "congrats" | "compass" | "result";
 
@@ -28,7 +29,7 @@ export function RewardClaimModal() {
       ? campaign.questions
       : tenantConfig.playReward.questions;
   const funnelOn = pusulaFunnelEnabled(campaign.enabledGames);
-  const { claimOpen, closeClaim, claimedCode, redeemedAt, recipeId, sealClaim, targetMinutes } =
+  const { claimOpen, closeClaim, claimedCode, redeemedAt, recipeId, sealClaim, targetMinutes, playPrize } =
     usePlayReward();
   const sealedRecipe = getPlayRewardRecipe(recipeId);
   const [step, setStep] = useState<ClaimStep>("congrats");
@@ -38,6 +39,8 @@ export function RewardClaimModal() {
   const [code, setCode] = useState(claimedCode);
   const [isCodeRevealed, setIsCodeRevealed] = useState(false);
   const [issuing, setIssuing] = useState(false);
+  const [issueError, setIssueError] = useState("");
+  const [issuedPrize, setIssuedPrize] = useState<{ id: string; label: string; expiresAt: string } | null>(null);
   const [mounted, setMounted] = useState(false);
   const dragControls = useDragControls();
   const sheetY = useMotionValue(0);
@@ -63,6 +66,8 @@ export function RewardClaimModal() {
     setAnswers({});
     setRecipe(null);
     setCode(claimedCode || getClientPlayReward().claimedCode);
+    setIssueError("");
+    setIssuedPrize(null);
   }, [claimOpen, claimedCode, recipeId]);
 
   useEffect(() => {
@@ -84,8 +89,26 @@ export function RewardClaimModal() {
     return recipe ?? sealedRecipe;
   }, [recipe, sealedRecipe, step]);
 
-  async function showCashierCode() {
+  async function showCashierCode(matched: Recipe | null = null) {
     if (issuing) return;
+    if (playPrize) {
+      setIssuing(true);
+      setIssueError("");
+      try {
+        const reply = await weeklyRequest<{ code: string; expiresAt: string }>("/api/guest/weekly-prizes", { prizeId: playPrize.id });
+        setIssuedPrize({ id: playPrize.id, label: weeklyPrizeLabel(playPrize), expiresAt: reply.expiresAt });
+        setRecipe(matched);
+        setCode(reply.code);
+        setIsCodeRevealed(true);
+        setStep("result");
+        if (matched) sealClaim("", matched.id);
+      } catch (error) {
+        setIssueError(weeklyError(error));
+      } finally {
+        setIssuing(false);
+      }
+      return;
+    }
     let nextCode = claimedCode || getClientPlayReward().claimedCode;
     if (!nextCode) {
       setIssuing(true);
@@ -118,6 +141,7 @@ export function RewardClaimModal() {
       return;
     }
     const matched = matchRecipe(nextAnswers, campaign);
+    if (playPrize) { void showCashierCode(matched); return; }
     sealClaim(claimedCode ?? "", matched.id);
     setRecipe(matched);
     const readyCode = claimedCode || getClientPlayReward().claimedCode;
@@ -131,6 +155,7 @@ export function RewardClaimModal() {
 
   const resultTitle = result?.name || campaign.hook;
   const resultNote = result?.originNote || "";
+  const prizeNoLongerAvailable = Boolean(issuedPrize && issuedPrize.id !== playPrize?.id);
 
   return createPortal(
     <AnimatePresence>
@@ -205,7 +230,7 @@ export function RewardClaimModal() {
                   {copy.congratsTitle}
                 </h2>
                 <p className="mt-3 font-sans text-sm font-medium leading-relaxed text-muted">
-                  {copy.congratsBody.replace("{minutes}", String(targetMinutes))}
+                  {playPrize ? weeklyPrizeLabel(playPrize) : copy.congratsBody.replace("{minutes}", String(targetMinutes))}
                 </p>
                 <button
                   type="button"
@@ -256,6 +281,7 @@ export function RewardClaimModal() {
                       <button
                         key={option.id}
                         type="button"
+                        disabled={issuing}
                         onClick={() => choose(option)}
                         className={`flex min-h-14 items-center gap-3 rounded-2xl border px-4 py-3.5 text-left font-sans font-bold shadow-sm transition hover:brightness-95 active:scale-95 ${
                           selected
@@ -302,12 +328,13 @@ export function RewardClaimModal() {
                 {result && resultNote ? (
                   <p className="mt-2 font-sans text-sm font-medium text-muted">{resultNote}</p>
                 ) : null}
+                {issuedPrize && <p className="mt-2 font-bold">{issuedPrize.label}</p>}
                 <div className="relative mt-4 overflow-hidden rounded-3xl border border-ink/15 bg-primary px-4 py-5">
                   <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-on-primary">
                     {copy.couponLabel}
                   </p>
-                  <p className="mt-2 font-mono text-3xl font-black tracking-[0.14em] text-on-primary">
-                    {code}
+                  <p className="mt-2 break-all font-mono text-xl font-black tracking-[0.08em] text-on-primary">
+                    {prizeNoLongerAvailable ? "Ödül artık kullanılamıyor" : code}
                   </p>
                   {redeemedAt ? (
                     <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-12 rounded-xl border-4 border-red-500/90 px-4 py-2 font-sans text-2xl font-black uppercase tracking-[0.18em] text-red-500">
@@ -316,8 +343,9 @@ export function RewardClaimModal() {
                   ) : null}
                 </div>
                 <p className="mt-3 font-sans text-sm font-medium leading-snug text-muted">
-                  {redeemedAt ? copy.couponUsedBody : copy.couponHint}
+                  {issuedPrize ? `Kod ${new Date(issuedPrize.expiresAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" })} saatine kadar geçerli.` : redeemedAt ? copy.couponUsedBody : copy.couponHint}
                 </p>
+                {issuedPrize && !prizeNoLongerAvailable && <button type="button" disabled={issuing} className="btn-secondary mt-2 w-full" onClick={() => void showCashierCode(result)}>Yeni kod al</button>}
                 {funnelOn && !redeemedAt ? (
                   <button
                     type="button"
@@ -330,6 +358,7 @@ export function RewardClaimModal() {
                 <GoogleOptionalLink />
               </div>
             ) : null}
+            {issueError && <p className="mt-3 text-sm text-muted" role="alert">{issueError}</p>}
             </div>
           </motion.section>
         </motion.div>

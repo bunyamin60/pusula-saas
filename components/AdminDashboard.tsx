@@ -12,7 +12,8 @@ import {
 import { useParams } from "next/navigation";
 import { BrandWordmark } from "@/components/BrandWordmark";
 import { MerchantLoyaltyCashier } from "@/components/MerchantLoyaltyCashier";
-import { MerchantWeeklyPrizes } from "@/components/WeeklyPrizePanel";
+import { MerchantGameRewardCashier } from "@/components/WeeklyPrizePanel";
+import { MerchantGameRewards } from "@/components/MerchantGameRewards";
 import { tenantConfig, type CatalogGameId, type EnabledGames, type GuestPaletteId } from "@/config/tenant.config";
 import { catalogGameEnabled } from "@/lib/catalog";
 import {
@@ -68,7 +69,19 @@ import {
 import { useCampaign } from "@/lib/useCampaign";
 import type { MerchantRole } from "@/lib/merchantAuth";
 
-type DeskTab = "kasa" | "loyalty" | "weekly" | "venue" | "gossip" | "metrics" | "tables";
+const DESK_SECTIONS = [
+  ["summary", "Özet"], ["cashier", "Kasa"], ["rewards", "Ödüller"],
+  ["network", "Kafe Ağı"], ["games", "Oyunlar"], ["settings", "Ayarlar"],
+] as const;
+type DeskSection = (typeof DESK_SECTIONS)[number][0];
+const DESK_SUBSECTIONS = {
+  summary: [["metrics", "Metrikler"], ["tables", "Masalar"]],
+  cashier: [["coupons", "Kupon ve ikram"], ["loyalty", "Sadakat"], ["game-rewards", "Oyun ödülleri"]],
+  rewards: [],
+  network: [],
+  games: [["catalog", "Oyun ayarları"], ["questions", "Günün sorusu"]],
+  settings: [["brand", "Marka ve tema"], ["tables", "QR masalar"], ["account", "Hesap"]],
+} as const;
 
 const DESK_GAMES: CatalogGameId[] = [
   "draw",
@@ -101,10 +114,12 @@ export function AdminDashboard({
   const campaign = useCampaign();
   const params = useParams<{ tenant?: string }>();
   const tenantId = params.tenant ?? getActiveTenantId() ?? DEFAULT_TENANT_ID;
-  const [tab, setTab] = useState<DeskTab>("kasa");
+  const [section, setSection] = useState<DeskSection>("summary");
+  const [subsection, setSubsection] = useState<string>("metrics");
+  const subsections = DESK_SUBSECTIONS[section].filter(([id]) => merchant || (id !== "loyalty" && id !== "game-rewards"));
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[var(--bg-canvas)] text-[var(--text-headline)]">
+    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col bg-[var(--bg-canvas)] text-[var(--text-headline)]">
       <header className="sticky top-0 z-20 border-b border-[var(--text-headline)]/10 bg-[var(--bg-canvas)]/95 px-5 pb-3 pt-5 backdrop-blur-md">
         <div className="flex items-start gap-3">
           <BrandWordmark compact markOnly />
@@ -136,45 +151,49 @@ export function AdminDashboard({
             </button>
           </div>
         </div>
-        <div className={`mt-3 grid ${merchant ? "grid-cols-3" : "grid-cols-5"} gap-1 rounded-2xl border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)] p-1.5`}>
-          {(
-            [
-              ["kasa", desk.tabs.kasa],
-              ...(merchant ? [["loyalty", "Sadakat"]] as const : []),
-              ...(merchant ? [["weekly", "Haftalık Lig"]] as const : []),
-              ["tables", desk.tabs.tables],
-              ["venue", desk.tabs.venue],
-              ["gossip", desk.tabs.gossip],
-              ["metrics", desk.tabs.metrics],
-            ] as const
-          ).map(([id, label]) => {
-            const active = tab === id;
+        <nav aria-label="İşletmeci bölümleri" className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-[var(--text-headline)]/10 p-1.5 sm:grid-cols-6">
+          {DESK_SECTIONS.map(([id, label]) => {
+            const active = section === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => setTab(id)}
+                disabled={id === "network"}
+                aria-current={active ? "page" : undefined}
+                title={id === "network" ? "Henüz kullanılamıyor" : undefined}
+                onClick={() => { setSection(id); setSubsection(DESK_SUBSECTIONS[id][0]?.[0] ?? ""); }}
                 className={`min-h-12 w-full rounded-xl px-1 py-2 text-[10px] leading-tight transition-all sm:text-[11px] ${
                   active
                     ? "bg-[var(--btn-primary)] font-extrabold text-[var(--btn-text)] shadow-sm"
-                    : "font-semibold text-[var(--text-body)]"
+                    : "font-semibold text-[var(--text-body)] disabled:opacity-45"
                 }`}
               >
                 {label}
               </button>
             );
           })}
-        </div>
+        </nav>
       </header>
 
       <div className="flex-1 px-5 py-5">
-        {tab === "kasa" ? <KasaTab tenantId={tenantId} /> : null}
-        {tab === "loyalty" && merchant ? <MerchantLoyaltyCashier key={tenantId} tenantId={tenantId} /> : null}
-        {tab === "weekly" && merchant ? <MerchantWeeklyPrizes key={tenantId} tenantId={tenantId} /> : null}
-        {tab === "tables" ? <TablesTab tenantId={tenantId} /> : null}
-        {tab === "venue" ? <VenueTab /> : null}
-        {tab === "gossip" ? <GossipTab tenantId={tenantId} /> : null}
-        {tab === "metrics" ? <MetricsTab tenantId={tenantId} /> : null}
+        {subsections.length > 0 && <nav aria-label="Alt bölümler" className="mb-4 flex flex-wrap gap-2">
+          {subsections.map(([id, label]) => <button key={id} type="button" aria-pressed={subsection === id} onClick={() => setSubsection(id)}
+            className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold aria-pressed:bg-[var(--card-surface)]">{label}</button>)}
+        </nav>}
+        {section === "rewards" && merchant && <MerchantGameRewards key={tenantId} tenantId={tenantId} />}
+        {subsection === "coupons" && <KasaTab tenantId={tenantId} />}
+        {subsection === "loyalty" && merchant && <MerchantLoyaltyCashier key={tenantId} tenantId={tenantId} />}
+        {subsection === "game-rewards" && merchant && <MerchantGameRewardCashier key={tenantId} tenantId={tenantId} />}
+        {subsection === "tables" && <TablesTab tenantId={tenantId} />}
+        {subsection === "brand" && <VenueTab key="brand" section="brand" />}
+        {subsection === "catalog" && <VenueTab key="games" section="games" />}
+        {subsection === "account" && <section className="mx-auto max-w-lg space-y-4">
+          <h2 className="text-xl font-bold">İşletmeci hesabı</h2>
+          {merchant?.email && <p>{merchant.email}</p>}
+          <AdminPasswordBox />
+        </section>}
+        {subsection === "questions" && <GossipTab tenantId={tenantId} />}
+        {subsection === "metrics" && <MetricsTab tenantId={tenantId} />}
       </div>
     </main>
   );
@@ -597,7 +616,7 @@ function KasaTab({ tenantId }: { tenantId: string }) {
   );
 }
 
-function VenueTab() {
+function VenueTab({ section }: { section: "brand" | "games" }) {
   const desk = tenantConfig.copy.desk.venue;
   const admin = tenantConfig.copy.admin;
   const campaign = useCampaign();
@@ -606,10 +625,6 @@ function VenueTab() {
   const [logoFailed, setLogoFailed] = useState(false);
   const [paletteId, setPaletteId] = useState<GuestPaletteId>(
     resolveGuestPaletteId(campaign.themeConfig),
-  );
-  const [hook, setHook] = useState(campaign.hook);
-  const [minutes, setMinutes] = useState(
-    clampRewardDuration(campaign.durationMinutes || 20),
   );
   const [games, setGames] = useState<EnabledGames>(campaign.enabledGames);
   const [saving, setSaving] = useState(false);
@@ -629,8 +644,6 @@ function VenueTab() {
     sourceCampaign.brandName !== campaign.brandName ||
     sourceCampaign.logoUrl !== campaign.logoUrl ||
     sourceCampaign.themeConfig !== campaign.themeConfig ||
-    sourceCampaign.hook !== campaign.hook ||
-    sourceCampaign.durationMinutes !== campaign.durationMinutes ||
     sourceCampaign.enabledGames !== campaign.enabledGames
   ) {
     setSourceCampaign(campaign);
@@ -638,8 +651,6 @@ function VenueTab() {
     setLogoUrl(campaign.logoUrl);
     setLogoFailed(false);
     setPaletteId(resolveGuestPaletteId(campaign.themeConfig));
-    setHook(campaign.hook);
-    setMinutes(clampRewardDuration(campaign.durationMinutes || 20));
     setGames(campaign.enabledGames);
   }
 
@@ -647,8 +658,6 @@ function VenueTab() {
     setSaving(true);
     setError(false);
     setSaved(false);
-    const durationMinutes = clampRewardDuration(minutes);
-    const rewardTitle = hook.trim() || campaign.hook;
     try {
       await saveCampaign({
         ...campaign,
@@ -656,8 +665,6 @@ function VenueTab() {
         logoUrl: logoUrl.trim(),
         themePreset: nextPalette,
         themeConfig: themeConfigFromPreset(nextPalette),
-        hook: rewardTitle,
-        durationMinutes,
         enabledGames: games,
       });
       setSaved(true);
@@ -688,7 +695,7 @@ function VenueTab() {
   return (
     <div className="space-y-5">
     <form onSubmit={(event) => void submit(event)} className="space-y-5">
-      <section className="rounded-3xl border border-[var(--text-headline)]/10 bg-[var(--card-surface)] p-4">
+      {section === "brand" && <section className="rounded-3xl border border-[var(--text-headline)]/10 bg-[var(--card-surface)] p-4">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
           {desk.identityTitle}
         </p>
@@ -800,42 +807,14 @@ function VenueTab() {
             })}
           </div>
         </fieldset>
-      </section>
+      </section>}
 
+      {section === "games" && (
       <section className="rounded-3xl border border-[var(--text-headline)]/10 bg-[var(--card-surface)] p-4">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
-          {desk.perkTitle}
+          {desk.gamesLabel}
         </p>
-        <label className="mt-4 block">
-          <span className="flex items-center justify-between text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
-            {desk.durationLabel}
-            <span className="normal-case tracking-normal text-[var(--text-headline)]">
-              {desk.durationValue.replace("{minutes}", String(minutes))}
-            </span>
-          </span>
-          <input
-            type="range"
-            min={1}
-            max={45}
-            step={1}
-            value={minutes}
-            onChange={(event) => setMinutes(Number(event.target.value))}
-            className="mt-4 w-full accent-sky-400"
-          />
-          <span className="mt-2 block text-xs text-[var(--text-body)]">{desk.durationHint}</span>
-        </label>
-        <label className="mt-5 block">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
-            {desk.hookLabel}
-          </span>
-          <textarea
-            value={hook}
-            onChange={(event) => setHook(event.target.value)}
-            placeholder={desk.hookPlaceholder}
-            rows={3}
-            className="mt-2 w-full resize-y rounded-2xl border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)] px-4 py-3.5 text-sm text-[var(--text-headline)] outline-none placeholder:text-[var(--text-body)] focus:border-[var(--btn-primary)]"
-          />
-        </label>
+        <p className="mt-1 text-xs text-[var(--text-body)]">{desk.gamesHint}</p>
         <button
           type="button"
           role="switch"
@@ -856,13 +835,6 @@ function VenueTab() {
           </span>
           <IosToggle on={games.pusulaFunnel !== false} className="mt-0.5" />
         </button>
-      </section>
-
-      <section className="rounded-3xl border border-[var(--text-headline)]/10 bg-[var(--card-surface)] p-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-body)]">
-          {desk.gamesLabel}
-        </p>
-        <p className="mt-1 text-xs text-[var(--text-body)]">{desk.gamesHint}</p>
         <div className="mt-3 space-y-2">
           {DESK_GAMES.map((id) => {
             const on = catalogGameEnabled(games, id);
@@ -892,6 +864,8 @@ function VenueTab() {
         </div>
       </section>
 
+      )}
+
       {saved ? (
         <div
           role="status"
@@ -906,7 +880,6 @@ function VenueTab() {
         {saving ? admin.saving : admin.save}
       </button>
     </form>
-      <AdminPasswordBox />
     </div>
   );
 }

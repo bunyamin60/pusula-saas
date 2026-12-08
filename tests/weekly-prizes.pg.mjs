@@ -259,7 +259,84 @@ try {
  rejects(service("select public.read_guest_weekly_prizes('"+guest+"',null);"),"weekly-session-required");
  assert.equal(sql("select count(*)from public.guest_venue_verifications;"),count);
  });
- console.log(JSON.stringify({suite:"isolated weekly prizes PostgreSQL",testsPassed:passed,remoteConnections:0}));
+ // Follow-ups on the same populated, already exercised schema. Only isolated
+ // fixtures use historical scores, altered heartbeat clocks or GPS rows.
+ sql(fs.readFileSync(new URL("20261207120000_v2_blockblast_verified_attempts.sql",dir),"utf8"));
+ const olderRights=sql("select json_agg(to_jsonb(p) order by id) from public.weekly_prizes p;");
+ const olderRedemptions=sql("select json_agg(to_jsonb(r) order by id) from public.weekly_prize_redemptions r;");
+ sql(fs.readFileSync(new URL("20261208120000_v2_flexible_game_rewards.sql",dir),"utf8"));
+ const save = (scope, enabled=true, quota=2, memberId=member, kind="product", description="New reward") => json(ownerSQL(
+   `select public.save_owner_game_reward('${memberId}','${scope}',${enabled},'${kind}',${kind === "discount" ? 15 : "null"},${quote(description)},${scope === "play" ? 1 : "null"},7,${quota},1);`));
+ await check("Phase 3 migrates existing earned and redeemed rights without rewriting them",()=>{
+   assert.equal(sql("select json_agg(to_jsonb(p)-array['scope','campaign_id','valid_until','play_ordinal'] order by id) from public.weekly_prizes p;"),olderRights);
+   assert.equal(sql("select json_agg(to_jsonb(r) order by id) from public.weekly_prize_redemptions r;"),olderRedemptions);
+ });
+ await check("owner schedules Quiz and Block Blast independently and cannot change the current week",()=>{
+   const quiz=save("quiz"),blast=save("blockblast",true,2,member,"discount");
+   assert.equal(quiz.campaigns.quiz.current.enabled,false);
+   assert.equal(quiz.campaigns.quiz.next.enabled,true);
+   assert.equal(quiz.campaigns.quiz.effectiveWeek,sql(`select '${week}'::date+7;`));
+   assert.equal(blast.campaigns.blockblast.next.discountPercent,15);
+   assert.equal(blast.campaigns.overall.next.description,"Future cake");
+   rejects(ownerSQL(`select public.save_owner_game_reward('${foreignMember}','quiz',true,'product',null,'Gift',null,7,1,1);`),"weekly-owner-required");
+   rejects(ownerSQL(`select public.read_owner_game_rewards('${foreignMember}');`,other),"weekly-games-required");
+ });
+ await check("trusted game winner creates one immutable prize, historical untrusted Block Blast is excluded",()=>{
+   sql(`insert into public.venue_game_reward_campaigns(venue_id,scope,effective_week,enabled,prize_kind,description,valid_days,total_quota,per_player_limit,updated_by)
+        values('${venue}','quiz','${past}',true,'product','Past quiz',14,1,1,'${member}'),('${venue}','blockblast','${past}',true,'product','Past blast',14,1,1,'${member}');`);
+   sql("select public.close_due_weekly_competitions();");
+   sql("select public.close_due_weekly_competitions();");
+   assert.equal(sql(`select count(*) from public.weekly_prizes where scope='quiz' and player_account_id='${account}';`),"1");
+   assert.equal(sql(`select count(*) from public.weekly_prizes where scope='blockblast';`),"0");
+   assert.equal(sql(`select (p.valid_until=c.ends_at+interval '14 days') from public.weekly_prizes p join public.weekly_competitions c using(venue_id,week_start) where p.scope='quiz';`),"t");
+   assert.equal(sql(`select public.reward_campaign_can_issue(c,'${account}') from public.venue_game_reward_campaigns c where scope='quiz' and effective_week='${past}';`),"f");
+   save("quiz",false);assert.equal(sql("select description from public.weekly_prizes where scope='quiz';"),"Past quiz");
+ });
+ await check("verified Block Blast can win and expired right remains in history but cannot issue a code",()=>{
+   // This row is a private fixture on the isolated cluster. The Block Blast
+   // provenance path itself is exercised by tests/blockblast.pg.mjs.
+   const previous=sql(`select '${past}'::date-14;`);
+   sql(`alter table public.game_results disable trigger zy_blockblast_result_provenance;
+        alter table public.game_results disable trigger zz_weekly_result_insert;
+        update public.guest_table_sessions set last_seen_at=now() where id='${session}';
+        update public.guest_venue_verifications set expires_at=now()+interval '30 minutes' where guest_id='${guest}';
+        ${result(guest,session,"blockblast","",600,previous,"now()-interval '21 days'")}
+        alter table public.game_results enable trigger zy_blockblast_result_provenance;
+        alter table public.game_results enable trigger zz_weekly_result_insert;
+        insert into public.venue_game_reward_campaigns(venue_id,scope,effective_week,enabled,prize_kind,description,valid_days,updated_by)
+        values('${venue}','blockblast','${previous}',true,'product','Expired blast',1,'${member}');
+        select public.close_weekly_game_reward('${venue}','${previous}','blockblast');`);
+   const id=sql("select id from public.weekly_prizes where scope='blockblast';");assert.ok(id);
+   rejects(service(`select public.issue_weekly_prize_code('${guest}',null,'${id}','${hash()}');`),"weekly-prize-expired");
+   assert.equal(read().prizes.find(p=>p.id===id).expired,true);
+ });
+ await check("play reward uses credited time, preserves XP clock and survives disable/retry",()=>{
+   const initial=save("play");assert.equal(initial.campaigns.play.current.targetMinutes,1);
+   assert.equal(save("play").campaigns.play.current.enabled,true);
+   assert.equal(sql("select count(*) from public.venue_game_reward_campaigns where scope='play';"),"1");
+   const beat=playing=>json(service(`select public.touch_guest_play_session('${guest}',${playing},'${session}');`));
+   beat(false);
+   for(let n=0;n<4;n++) {
+     sql(`update public.guest_play_sessions set last_heartbeat_at=now()-interval '15 seconds' where player_account_id='${account}';`);
+     const progress=beat(true);assert.equal(progress.credited_seconds,15);
+   }
+   const earned=beat(false);assert.ok(earned.play_prize.id);assert.equal(earned.elapsed_seconds,60);
+   save("play",false);const disabled=beat(true);
+   assert.equal(disabled.reward_enabled,false);assert.equal(disabled.play_prize.id,earned.play_prize.id);
+   const codeHash=issue(earned.play_prize.id);
+   assert.equal(preview(codeHash).scope,"play");
+   const key=randomUUID();assert.equal(json(ownerSQL(redeemSQL(codeHash,key))).duplicate,false);
+   assert.equal(json(ownerSQL(redeemSQL(codeHash,key))).duplicate,true);
+   assert.equal(beat(false).play_prize,null);
+ });
+ await check("protected Phase 3 tables and settlement helpers remain private",()=>{
+   for(const name of ["venue_game_reward_campaigns","weekly_game_reward_closures","play_reward_progress"]){
+     assert.equal(sql(`select relrowsecurity from pg_class where oid='public.${name}'::regclass;`),"t");
+     for(const role of ["anon","authenticated","service_role"])assert.equal(sql(`select has_table_privilege('${role}','public.${name}','select,insert,update,delete');`),"f");
+   }
+   assert.equal(sql("select has_function_privilege('authenticated','public.close_weekly_game_reward(uuid,date,text)','execute');"),"f");
+ });
+ console.log(JSON.stringify({suite:"isolated weekly and flexible game rewards PostgreSQL",testsPassed:passed,remoteConnections:0}));
 }catch(e){console.error(e.message);process.exitCode=1;}
 finally{
  for(const s of sessions)s.close();

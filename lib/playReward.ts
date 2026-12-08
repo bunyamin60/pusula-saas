@@ -5,9 +5,11 @@ import {
 } from "@/config/tenant.config";
 import {
   clampRewardDuration,
+  getActiveTenantId,
   getCampaignSettings,
 } from "@/lib/campaignState";
 import { getRecipeById } from "@/lib/matchRecipe";
+import type { PlayPrize } from "@/lib/gameRewards";
 
 const EMPTY: PlayRewardProgress = {
   elapsedSeconds: 0,
@@ -24,6 +26,11 @@ const listeners = new Set<Listener>();
 const RESET_FLAG = "arada_reward_reset";
 let memory: PlayRewardProgress | null = null;
 let serverAccrualAllowed = false;
+let managedReward: { tenantId: string; enabled: boolean; accrualAllowed: boolean; targetSeconds: number; elapsedSeconds: number; prize: PlayPrize | null } | null = null;
+
+export function getManagedPlayReward() {
+  return managedReward?.tenantId === getActiveTenantId() ? managedReward : null;
+}
 
 function rewardResetPending(): boolean {
   return (
@@ -127,6 +134,7 @@ export function isPlayRewardAccrualAllowed(): boolean {
 
 export function clearPlayRewardProgress(): void {
   memory = { ...EMPTY };
+  managedReward = null;
   serverAccrualAllowed = false;
   if (canUseStorage()) {
     localStorage.removeItem(playRewardStorageKey());
@@ -363,7 +371,6 @@ async function postPlayHeartbeat(
   | null
 > {
   try {
-    void tenantId;
     const previousCode = getClientPlayReward().claimedCode;
     const res = await fetch("/api/economy/play/heartbeat", {
       method: "POST",
@@ -378,8 +385,30 @@ async function postPlayHeartbeat(
       elapsed_seconds?: number;
       target_seconds?: number;
       coupon_code?: string | null;
+      reward_managed?: boolean;
+      reward_enabled?: boolean;
+      reward_elapsed_seconds?: number;
+      reward_target_seconds?: number;
+      play_prize?: PlayPrize | null;
     };
     if (!res.ok || !data.ok) return null;
+    if (tenantId !== getActiveTenantId()) return null;
+    if (data.reward_managed === true) {
+      managedReward = {
+        tenantId, enabled: data.reward_enabled === true, accrualAllowed: data.accrual_allowed === true,
+        targetSeconds: Number(data.reward_target_seconds) || 1200,
+        elapsedSeconds: Number(data.reward_elapsed_seconds) || 0,
+        prize: data.play_prize ?? null,
+      };
+      serverAccrualAllowed = false;
+      if (!data.coupon_code) {
+        emit();
+        return { ...getClientPlayReward(), accrualAllowed: data.accrual_allowed === true, reason: null };
+      }
+    } else if (managedReward) {
+      managedReward = null;
+      emit();
+    }
     const next = applyServerPlayProgress({
       elapsedSeconds: Number(data.elapsed_seconds) || 0,
       targetSeconds: Number(data.target_seconds) || playRewardTargetSeconds(),
