@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { syncGuestTableSession } from "@/lib/tableSession";
 import styles from "./HeadFootballGame.module.css";
-import { HeadFootballOnline } from "@/components/HeadFootballOnline";
+import { HeadFootballModes } from "@/components/HeadFootballModes";
 
 // Intentionally outside GuestProviders/GameContainer: those start economic
 // timers. The online duel has no XP, score submission or reward lifecycle.
@@ -36,7 +36,7 @@ export function HeadFootballEntry({ tenantId }: { tenantId: string }) {
     void check();
     return () => { alive = false; clearTimeout(timer); controller.abort(); };
   }, [tenantId, attempt]);
-  if (access === "allowed") return <HeadFootballOnline tenantId={tenantId} />;
+  if (access === "allowed") return <HeadFootballModes tenantId={tenantId} />;
   const messages: Record<string, string> = {
     active_session_required: "Oynamak için önce bu kafenin masa QR’ını okut.",
     "module-disabled": "Bu kafede oyun paketi etkin değil.",

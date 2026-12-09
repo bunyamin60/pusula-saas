@@ -149,6 +149,7 @@ try{
   const page=await context.newPage();page.on('pageerror',e=>browserErrors.push(e.message));pages.push(page);await page.goto(origin+'/fixture_cafe/headfootball');
  }
  const[p1,p2]=pages;
+ if(entrySmoke)for(const page of pages)await page.getByRole('button',{name:'Online Oyna',exact:true}).click();
  phase='profile';await p1.waitForFunction(()=>document.querySelector('input[aria-label="Oyuncu adın"]')?.value==='Fixture Kaptan');
  await p1.getByRole('textbox',{name:'Oyuncu adın'}).waitFor();assert.equal(await p1.getByRole('textbox',{name:'Oyuncu adın'}).inputValue(),'Fixture Kaptan');
  assert.equal(await p1.getByRole('textbox',{name:'Oyuncu adın'}).getAttribute('readonly'),'');

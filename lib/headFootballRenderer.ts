@@ -5,7 +5,7 @@ function pill(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = fill; c.fill();
 }
 /** All artwork is drawn here from original geometry; no licensed game assets. */
-export function drawFootball(c: CanvasRenderingContext2D, s: FootballMatch) {
+export function drawFootball(c: CanvasRenderingContext2D, s: FootballMatch, caption = "İKİ TELEFON. TEK SAHA.") {
   const sky = c.createLinearGradient(0, 0, 0, 500); sky.addColorStop(0, "#101d35"); sky.addColorStop(1, "#244b50");
   c.fillStyle = sky; c.fillRect(0, 0, FIELD.width, FIELD.height);
   // Stadium roof, lights and an intentionally stylised crowd.
@@ -23,7 +23,7 @@ export function drawFootball(c: CanvasRenderingContext2D, s: FootballMatch) {
   c.fillStyle = "#b4d9cc"; c.font = "bold 12px system-ui"; c.textAlign = "center";
   c.fillText("ARADA ARENA  /  KAFE DERBİSİ", 500, 127);
   pill(c, 365, 144, 270, 33, 16, "#15283b");
-  c.fillStyle = "#f2edce"; c.font = "bold 13px system-ui"; c.fillText("İKİ TELEFON. TEK SAHA.", 500, 165);
+  c.fillStyle = "#f2edce"; c.font = "bold 13px system-ui"; c.fillText(caption, 500, 165);
   const turf = c.createLinearGradient(0, 226, 0, 430); turf.addColorStop(0, "#305d58"); turf.addColorStop(1, "#1b3837");
   c.fillStyle = turf; c.fillRect(0, 226, 1000, 210);
   c.fillStyle = "#ffffff06";

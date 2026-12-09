@@ -22,7 +22,7 @@ export function HeadFootballToggle() {
         const data = await r.json(); if (!r.ok || typeof data.enabled !== "boolean") throw Error(); setEnabled(data.enabled);
       } catch { setError(true); } finally { setBusy(false); }
     }} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-[var(--text-headline)]/10 bg-[var(--bg-canvas)] px-4 py-3 text-left disabled:opacity-50">
-      <span><span className="block text-sm font-bold">Kafa Topu</span><span className="block text-xs text-slate-400">Aynı kafede online · XP / ödül yok · otomatik kaydedilir</span></span>
+      <span><span className="block text-sm font-bold">Kafa Topu</span><span className="block text-xs text-slate-400">Online + bot · XP / ödül yok · otomatik kaydedilir</span></span>
       <span className="shrink-0 text-xs font-bold">{busy ? "Kaydediliyor…" : enabled === null ? "Yükleniyor…" : enabled ? "Açık" : "Kapalı"}</span>
     </button>
     {error && <p role="alert" className="mt-2 text-xs text-red-600">Kafa Topu ayarı doğrulanamadı. Sayfayı yenileyip tekrar dene.</p>}
