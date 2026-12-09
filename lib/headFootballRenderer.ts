@@ -23,7 +23,7 @@ export function drawFootball(c: CanvasRenderingContext2D, s: FootballMatch) {
   c.fillStyle = "#b4d9cc"; c.font = "bold 12px system-ui"; c.textAlign = "center";
   c.fillText("ARADA ARENA  /  KAFE DERBİSİ", 500, 127);
   pill(c, 365, 144, 270, 33, 16, "#15283b");
-  c.fillStyle = "#f2edce"; c.font = "bold 13px system-ui"; c.fillText("AYNI TELEFON. İKİ RAKİP.", 500, 165);
+  c.fillStyle = "#f2edce"; c.font = "bold 13px system-ui"; c.fillText("İKİ TELEFON. TEK SAHA.", 500, 165);
   const turf = c.createLinearGradient(0, 226, 0, 430); turf.addColorStop(0, "#305d58"); turf.addColorStop(1, "#1b3837");
   c.fillStyle = turf; c.fillRect(0, 226, 1000, 210);
   c.fillStyle = "#ffffff06";

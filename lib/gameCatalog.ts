@@ -97,7 +97,7 @@ export function arcadeGameCopy(id: ArcadeGameId): {
 } {
   const showcase = tenantConfig.copy.landing.showcase;
   if (id === "headfootball") {
-    return { title: "Kafa Topu", badge: "Aynı telefon · 2 kişi", caption: "60 saniye. İki rakip. Tek saha." };
+    return { title: "Kafa Topu", badge: "Aynı kafe · Online", caption: "İki telefon. İki rakip. Tek saha." };
   }
   if (id === "draw") {
     return {

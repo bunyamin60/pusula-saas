@@ -1763,7 +1763,7 @@ export const tenantConfig = {
           taboo: "Kelimeyi anlat, yasaklıları söyleme",
           whoami: "Arkadaşlarına sor, kim olduğunu tahmin et",
           blockblast: "Blokları yerleştir, satırları patlat",
-          headfootball: "Aynı telefonda iki kişilik futbol düellosu · kazanım yok",
+          headfootball: "Aynı kafede online futbol düellosu · kazanım yok",
           talk: "Masada sohbeti başlat",
           bill: "Çark çevir, hesabı seç",
         },
