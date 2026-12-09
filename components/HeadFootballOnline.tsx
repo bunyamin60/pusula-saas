@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, Expand, Play, RotateCcw, Smartphone, Zap } from "lucide-react";
+import { ChevronLeft, Expand, Play, RotateCcw, Smartphone } from "lucide-react";
 import { FootballTransport, footballRequest } from "@/lib/headFootballTransport";
 import { parseFootballSnapshot, type FootballRoom } from "@/lib/headFootballRealtime";
-import { FIXED_STEP, idleControls, idleInput, startFootballMatch, stepFootball, type Controls, type FootballMatch } from "@/lib/headFootballPhysics";
+import { FIXED_STEP, idleControls, idleInput, startFootballMatch, stepFootball, type FootballMatch } from "@/lib/headFootballPhysics";
 import { interpolateFootball } from "@/lib/headFootballInterpolation";
 import { drawFootball } from "@/lib/headFootballRenderer";
 import { reverifyActiveVenueSession } from "@/lib/tableSession";
+import { useFootballControls } from "@/lib/useFootballControls";
+import { HeadFootballControls } from "@/components/HeadFootballControls";
 import styles from "./HeadFootballGame.module.css";
 
 const errors: Record<string, string> = {
@@ -125,14 +127,13 @@ export function HeadFootballOnline({ tenantId }: { tenantId: string }) {
   </main>;
 }
 
-type Action = keyof Controls;
-const keyMap: Record<string, Action> = { KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", KeyW: "jump", ArrowUp: "jump", KeyF: "kick", Space: "kick" };
 
 function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; room: FootballRoom; onRoom: (r: FootballRoom | null) => void; onLeave: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null), root = useRef<HTMLElement>(null);
   const match = useRef(startFootballMatch());
-  const input = useRef(idleControls()), peer = useRef(idleControls());
-  const pointers = useRef(new Map<number, Action>()), keys = useRef(new Set<string>());
+  const peer = useRef(idleControls());
+  const controls = useFootballControls(root, true);
+  const { input, clear } = controls;
   const framePair = useRef<{ from: FootballMatch; to: FootballMatch; at: number } | null>(null);
   const transport = useRef<FootballTransport | null>(null);
   const identity = useRef("");
@@ -140,23 +141,16 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
   useEffect(() => { latestRoom.current = room; latestOnRoom.current = onRoom; });
   const [hud, setHud] = useState({ remaining: 60, scores: [0, 0], phase: "countdown", countdown: 3, scorer: null as number | null });
   const [connection, setConnection] = useState("Bağlanıyor…"), [latency, setLatency] = useState<number | null>(null);
-  const [pressed, setPressed] = useState<string[]>([]), [portrait, setPortrait] = useState(false);
+  const [portrait, setPortrait] = useState(false);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const updateInput = useCallback(() => {
-    const next = idleControls();
-    for (const a of pointers.current.values()) next[a] = true;
-    for (const k of keys.current) if (keyMap[k]) next[keyMap[k]] = true;
-    input.current = next; setPressed(Object.keys(next).filter(k => next[k as Action]));
-  }, []);
   const transportKey = `${room.id}:${room.epoch}:${room.round}`;
   useEffect(() => {
     const el = canvas.current, context = el?.getContext("2d", { alpha: false });
     if (!el || !context) return;
-    const map = pointers.current, held = keys.current;
     const initial = latestRoom.current;
     const roomId = initial.id, side = initial.side, round = initial.round;
     let alive = true, connected = false, lastPeer = 0, previous = 0, accumulator = 0, raf = 0, lastHud = 0;
-    let seq = initial.checkpoint?.seq ?? 0, lastSaved = 0, saving = false, finishedSaved = false, peerActive = true, hostPaused = false;
+    let seq = initial.checkpoint?.seq ?? 0, lastSaved = 0, saving = false, finishedSaved = false, peerActive = true, hostPaused = false, peerWasFresh = false;
     let recoverTimer: ReturnType<typeof setTimeout> | null = null, retries = 0, recovering = false;
     const group = `${roomId}:${round}`;
     if (identity.current !== group) {
@@ -164,7 +158,6 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
       match.current = parseFootballSnapshot(initial.checkpoint?.match) ?? startFootballMatch();
       framePair.current = null;
     }
-    const empty = () => { map.clear(); held.clear(); input.current = idleControls(); setPressed([]); };
     async function recover(rotate: boolean) {
       if (!alive || recovering) return;
       recovering = true;
@@ -177,7 +170,7 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
     }
     function reconnect(reason = "") {
       if (!alive || recoverTimer) return;
-      connected = false; peer.current = idleControls(); empty(); setConnection("Rakibe yeniden bağlanılıyor…");
+      connected = false; peer.current = idleControls(); clear(); setConnection("Rakibe yeniden bağlanılıyor…");
       if (retries >= 5) { setError("Bağlantı kesildi. Yeniden bağlanmayı dene veya odadan ayrıl."); return; }
       recoverTimer = setTimeout(() => { recoverTimer = null; retries++; void recover(reason !== "football-epoch-changed"); }, Math.min(8000, 1000 * 2 ** retries));
     }
@@ -186,13 +179,13 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
         if (!alive) return;
         const old = framePair.current?.to ?? snapshot;
         framePair.current = { from: old, to: snapshot, at: performance.now() };
-        match.current = snapshot; lastPeer = performance.now(); hostPaused = paused;
+        match.current = snapshot; lastPeer = performance.now(); if (paused && !hostPaused) clear(); hostPaused = paused;
       },
       input(controls, active) { if (alive) { peer.current = controls; lastPeer = performance.now(); peerActive = active; } },
       connection(ok, reason) {
         if (!alive) return;
         connected = ok;
-        if (ok) { retries = 0; setConnection("Rakip bekleniyor…"); }
+        if (ok) { clear(); retries = 0; setConnection("Rakip bekleniyor…"); }
         else reconnect(reason);
       },
       latency(ms) { if (alive) setLatency(Math.round(ms)); },
@@ -205,6 +198,8 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
     function render(now: number) {
       if (!alive || !el || !context) return;
       const recent = lastPeer > 0 && now - lastPeer < 1800;
+      if (peerWasFresh && !recent) { clear(); peer.current = idleControls(); }
+      peerWasFresh = recent;
       const delta = previous ? Math.min((now - previous) / 1000, 0.1) : 0;
       previous = now;
       const canSimulate = connected && recent && peerActive && !document.hidden && window.innerWidth >= window.innerHeight;
@@ -233,21 +228,15 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
       }
       raf = requestAnimationFrame(render);
     }
-    function down(e: KeyboardEvent) {
-      if (!keyMap[e.code] || (e.target instanceof HTMLElement && e.target.closest("button,a,input"))) return;
-      e.preventDefault(); held.add(e.code); updateInput();
-    }
-    function up(e: KeyboardEvent) { if (keyMap[e.code]) { e.preventDefault(); held.delete(e.code); updateInput(); } }
-    const resize = () => { setPortrait(innerHeight > innerWidth); empty(); };
-    const visibility = () => { if (document.hidden) empty(); };
+    const resize = () => { setPortrait(innerHeight > innerWidth); };
     raf = requestAnimationFrame(render);
-    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", empty); window.addEventListener("resize", resize); document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("resize", resize);
     return () => {
       alive = false; cancelAnimationFrame(raf); clearInterval(inputTimer); if (recoverTimer) clearTimeout(recoverTimer);
-      map.clear(); held.clear(); input.current = idleControls(); peer.current = idleControls(); void socket.close();
-      window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", empty); window.removeEventListener("resize", resize); document.removeEventListener("visibilitychange", visibility);
+      clear(); peer.current = idleControls(); void socket.close();
+      window.removeEventListener("resize", resize);
     };
-  }, [tenantId, transportKey, updateInput]);
+  }, [tenantId, transportKey, input, clear]);
 
   const names = [0, 1].map(side => room.players.find(p => p.side === side)?.name ?? "Rakip");
   async function rematch() {
@@ -269,19 +258,7 @@ function OnlineArena({ tenantId, room, onRoom, onLeave }: { tenantId: string; ro
     <div className={styles.stage}>
       <canvas ref={canvas} tabIndex={0} className={styles.canvas} aria-label="Online futbol sahası" />
       <div className={styles.networkStatus}><span role="status">{connection}</span>{latency !== null && <output aria-label="Bağlantı gecikmesi">{latency} ms</output>}<span>ODA {room.code} · XP / ÖDÜL YOK</span></div>
-      <div className={`${styles.controls} ${styles.singleControls}`}>
-        <fieldset className={room.side === 0 ? styles.mintControls : styles.coralControls}><legend>{names[room.side]} · Sen</legend>
-          {(["left", "right", "jump", "kick"] as const).map(action => {
-            const Icon = { left: ArrowLeft, right: ArrowRight, jump: ArrowUp, kick: Zap }[action];
-            const label = { left: "Sola", right: "Sağa", jump: "Zıpla", kick: "Şut" }[action];
-            return <button key={action} aria-label={label} aria-pressed={pressed.includes(action)} className={action === "kick" ? styles.kick : undefined} onContextMenu={e => e.preventDefault()}
-              onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); pointers.current.set(e.pointerId, action); updateInput(); }}
-              onPointerUp={e => { pointers.current.delete(e.pointerId); updateInput(); }} onPointerCancel={e => { pointers.current.delete(e.pointerId); updateInput(); }} onLostPointerCapture={e => { pointers.current.delete(e.pointerId); updateInput(); }}>
-              <Icon size={25} /><span>{label}</span>
-            </button>;
-          })}
-        </fieldset>
-      </div>
+      <HeadFootballControls controls={controls} name={names[room.side]} coral={room.side === 1} disabled={hud.phase === "finished" || connection !== "Bağlı"} />
       {hud.phase === "finished" ? <div className={styles.overlay}><section className={styles.dialog} aria-label="Maç sonucu"><span className={styles.eyebrow}>SON DÜDÜK</span><h1>{hud.scores[0] === hud.scores[1] ? "Dostluk kazandı." : `${names[hud.scores[0] > hud.scores[1] ? 0 : 1]} kazandı!`}</h1><p className={styles.finalScore}>{hud.scores[0]} — {hud.scores[1]}</p><button className={styles.primary} disabled={busy || room.players.find(p => p.side === room.side)?.ready} onClick={() => void rematch()}><RotateCcw size={18} />{room.players.find(p => p.side === room.side)?.ready ? "Rakip bekleniyor…" : "Rövanş"}</button><button className={styles.textButton} onClick={onLeave}>Odadan ayrıl</button></section></div> : hud.phase === "countdown" && connection === "Bağlı" ? <div className={styles.countdown}>{hud.countdown}</div> : hud.phase === "goal" ? <div className={styles.goal} role="status"><strong>GOOOL!</strong><span>{names[hud.scorer ?? 0]}</span></div> : null}
       {connection !== "Bağlı" && hud.phase !== "finished" && <div className={styles.connectionBanner}><span>{connection}</span><button onClick={() => void footballRequest(tenantId, "connect", { roomId: room.id }).then(b => onRoom(b.room)).catch(e => setError(errorText(e)))}>Yeniden bağlan</button></div>}
       {error && <p role="alert" className={styles.arenaError}>{error}</p>}

@@ -12,9 +12,11 @@ import { createRequire } from "node:module";
 import { randomUUID, randomBytes, createHmac, timingSafeEqual, webcrypto } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import ts from "typescript";
+import { controlsRegression } from './helpers/football-controls.browser.mjs';
 const require = createRequire(import.meta.url), { WebSocketServer, WebSocket } = require("next/dist/compiled/ws");
 const repo = process.cwd(), root = fs.mkdtempSync(path.join(os.tmpdir(), "arada-online-browser-")), app = path.join(root, "app-fixture");
 const entrySmoke = process.argv.includes('--entry-smoke');
+const controlsOnly = process.argv.includes('--controls-only');
 const bin = "C:/Program Files/PostgreSQL/17/bin", data = path.join(root, "pgdata");
 const key = randomBytes(32).toString("hex"), cookieKey = randomBytes(32).toString("hex"), password = randomBytes(32).toString("base64url");
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PG|SUPABASE|DATABASE_URL|NEXT_PUBLIC_|HEADFOOTBALL|ECONOMY|PLAYER_)/i.test(k)));
@@ -162,7 +164,23 @@ try{
  phase='start';await start.click();checks.push('profile_name_guest_name_create_list_code_join_ready_host_start');console.log('PASS lobby and names');
  await Promise.all(pages.map(p=>p.getByRole('status').filter({hasText:/^Bağlı$/}).waitFor({timeout:30000})));
  await Promise.all(pages.map(p=>p.getByLabel('Kalan süre',{exact:true}).filter({hasText:'00:59'}).waitFor({timeout:15000})));
- if(entrySmoke){
+ if(controlsOnly){
+  // Synthetic pagehide would also close the real SDK socket without an actual
+  // navigation. Shared lifecycle handlers are covered in the bot fixture;
+  // online transport uses a real offline/restore fault below instead.
+  const host=await controlsRegression(p1,p1.context(),{lifecycle:false});
+  const peer=await controlsRegression(p2,p2.context(),{side:1,lifecycle:false});
+  const cdp=await p2.context().newCDPSession(p2),box=await p2.getByRole('button',{name:'Sağa',exact:true}).boundingBox();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2,id:1}]});
+  assert.equal(await p2.getByRole('button',{name:'Sağa',exact:true}).getAttribute('aria-pressed'),'true');
+  await p2.context().setOffline(true);for(const socket of sockets)if([...socket.fixtureJoined.values()].some(s=>s.j.sub===g2))socket.terminate();
+  await p2.waitForFunction(()=>document.querySelectorAll('[data-football-control][aria-pressed=true]').length===0);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await p2.context().setOffline(false);await Promise.all(pages.map(p=>p.getByRole('status').filter({hasText:/^Bağlı$/}).waitFor({timeout:35000})));
+  for(const page of pages)assert.equal(await page.locator('[data-football-control][aria-pressed=true]').count(),0);
+  assert.equal(metrics.economyRequests,0);assert.equal(metrics.externalRequests,0);assert.deepEqual(browserErrors,[]);
+  console.log(JSON.stringify({environment:'real Chrome / isolated PostgreSQL + RLS test relay',host,peer,disconnectReconnectClearsHeldInputs:true,economyRequests:0,physicalIphoneGps:'TODO'}));
+ }else if(entrySmoke){
   for(const page of pages){assert.equal(await page.getByRole('main',{name:'Online Kafa Topu',exact:true}).isVisible(),true);assert.equal(await page.getByRole('button',{name:'Şut',exact:true}).count(),1);assert.equal(await page.getByRole('main',{name:'Yerel Kafa Topu',exact:true}).count(),0);}
   assert.equal(metrics.externalRequests,0);assert.deepEqual(browserErrors,[]);
   console.log(JSON.stringify({environment:'isolated production entry',checks:['production_entry_to_online_lobby_to_match','one_control_set_per_phone','local_mode_removed'],externalRequests:0}));
