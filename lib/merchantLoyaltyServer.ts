@@ -39,6 +39,8 @@ export function loyaltyFailure(error: unknown) {
     "loyalty-player-session-required": 403, "loyalty-code-throttled": 429, "loyalty-campaign-changed": 409,
     "loyalty-invalid-campaign": 400, "loyalty-invalid-redemption": 400, "loyalty-reward-not-found": 404,
     "loyalty-reward-already-used": 409, "loyalty-redemption-conflict": 409, "loyalty-self-redemption-forbidden": 403,
+    "weekly-games-required": 403, "weekly-session-required": 403, "weekly-player-auth-required": 403,
+    "weekly-prize-used": 409, "weekly-prize-expired": 409, "weekly-invalid-code": 400, "weekly-idempotency-conflict": 409,
   };
   if (e?.code === "P0001" && e.message && statuses[e.message]) return loyaltyJSON({ ok: false, reason: e.message }, statuses[e.message]);
   if (e?.code && ["PGRST202", "PGRST205", "42883", "42P01", "42703"].includes(e.code)) return loyaltyJSON({ ok: false, reason: "loyalty-schema-unavailable" }, 503);

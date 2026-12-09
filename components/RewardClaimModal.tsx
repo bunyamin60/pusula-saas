@@ -17,7 +17,9 @@ import {
 import { matchRecipe } from "@/lib/matchRecipe";
 import { getClientPlayReward, getPlayRewardRecipe, syncPlayHeartbeat } from "@/lib/playReward";
 import { useCampaign } from "@/lib/useCampaign";
-import { weeklyError, weeklyPrizeLabel, weeklyRequest } from "@/lib/weeklyPrizes";
+import { weeklyPrizeLabel } from "@/lib/weeklyPrizes";
+import { loyaltyNotice } from "@/lib/loyaltyCode";
+import { issueCashierCode } from "@/lib/cashier";
 
 type ClaimStep = "congrats" | "compass" | "result";
 
@@ -95,7 +97,7 @@ export function RewardClaimModal() {
       setIssuing(true);
       setIssueError("");
       try {
-        const reply = await weeklyRequest<{ code: string; expiresAt: string }>("/api/guest/weekly-prizes", { prizeId: playPrize.id });
+        const reply = await issueCashierCode(getActiveTenantId());
         setIssuedPrize({ id: playPrize.id, label: weeklyPrizeLabel(playPrize), expiresAt: reply.expiresAt });
         setRecipe(matched);
         setCode(reply.code);
@@ -103,7 +105,7 @@ export function RewardClaimModal() {
         setStep("result");
         if (matched) sealClaim("", matched.id);
       } catch (error) {
-        setIssueError(weeklyError(error));
+        setIssueError(loyaltyNotice(error instanceof Error ? error.message : "failed"));
       } finally {
         setIssuing(false);
       }

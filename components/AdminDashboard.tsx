@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import { BrandWordmark } from "@/components/BrandWordmark";
-import { MerchantLoyaltyCashier } from "@/components/MerchantLoyaltyCashier";
+import { MerchantCashier } from "@/components/MerchantCashier";
 import { MerchantGameRewardCashier } from "@/components/WeeklyPrizePanel";
 import { MerchantGameRewards } from "@/components/MerchantGameRewards";
 import { tenantConfig, type CatalogGameId, type EnabledGames, type GuestPaletteId } from "@/config/tenant.config";
@@ -76,7 +76,7 @@ const DESK_SECTIONS = [
 type DeskSection = (typeof DESK_SECTIONS)[number][0];
 const DESK_SUBSECTIONS = {
   summary: [["metrics", "Metrikler"], ["tables", "Masalar"]],
-  cashier: [["coupons", "Kupon ve ikram"], ["loyalty", "Sadakat"], ["game-rewards", "Oyun ödülleri"]],
+  cashier: [["cashier", "Müşteri kodu"], ["coupons", "Önceki kuponlar"]],
   rewards: [],
   network: [],
   games: [["catalog", "Oyun ayarları"], ["questions", "Günün sorusu"]],
@@ -116,7 +116,7 @@ export function AdminDashboard({
   const tenantId = params.tenant ?? getActiveTenantId() ?? DEFAULT_TENANT_ID;
   const [section, setSection] = useState<DeskSection>("summary");
   const [subsection, setSubsection] = useState<string>("metrics");
-  const subsections = DESK_SUBSECTIONS[section].filter(([id]) => merchant || (id !== "loyalty" && id !== "game-rewards"));
+  const subsections = DESK_SUBSECTIONS[section].filter(([id]) => merchant || id !== "cashier");
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col bg-[var(--bg-canvas)] text-[var(--text-headline)]">
@@ -161,7 +161,7 @@ export function AdminDashboard({
                 disabled={id === "network"}
                 aria-current={active ? "page" : undefined}
                 title={id === "network" ? "Henüz kullanılamıyor" : undefined}
-                onClick={() => { setSection(id); setSubsection(DESK_SUBSECTIONS[id][0]?.[0] ?? ""); }}
+                onClick={() => { setSection(id); setSubsection(id === "cashier" && !merchant ? "coupons" : DESK_SUBSECTIONS[id][0]?.[0] ?? ""); }}
                 className={`min-h-12 w-full rounded-xl px-1 py-2 text-[10px] leading-tight transition-all sm:text-[11px] ${
                   active
                     ? "bg-[var(--btn-primary)] font-extrabold text-[var(--btn-text)] shadow-sm"
@@ -181,9 +181,14 @@ export function AdminDashboard({
             className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold aria-pressed:bg-[var(--card-surface)]">{label}</button>)}
         </nav>}
         {section === "rewards" && merchant && <MerchantGameRewards key={tenantId} tenantId={tenantId} />}
-        {subsection === "coupons" && <KasaTab tenantId={tenantId} />}
-        {subsection === "loyalty" && merchant && <MerchantLoyaltyCashier key={tenantId} tenantId={tenantId} />}
-        {subsection === "game-rewards" && merchant && <MerchantGameRewardCashier key={tenantId} tenantId={tenantId} />}
+        {subsection === "cashier" && merchant && <MerchantCashier key={tenantId} tenantId={tenantId} />}
+        {subsection === "coupons" && <div className="space-y-4">
+          <KasaTab tenantId={tenantId} />
+          {merchant && <details className="rounded-xl border border-[var(--border)] p-4">
+            <summary className="cursor-pointer font-bold">Önceden verilmiş oyun ödülü kodu</summary>
+            <div className="mt-3"><MerchantGameRewardCashier key={tenantId} tenantId={tenantId} /></div>
+          </details>}
+        </div>}
         {subsection === "tables" && <TablesTab tenantId={tenantId} />}
         {subsection === "brand" && <VenueTab key="brand" section="brand" />}
         {subsection === "catalog" && <VenueTab key="games" section="games" />}

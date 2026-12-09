@@ -11,6 +11,7 @@ function load(file,deps={}) {
 }
 const contract=load("lib/weeklyPrizes.ts");
 const gameRewards=load("lib/gameRewards.ts");
+const cashier=load("lib/cashier.ts");
 const uuid="11111111-1111-4111-8111-111111111111", code="a".repeat(32);
 function fixture(options={}) {
  const calls=[];const client={from(){const q={select(){return q;},eq(){return q;},async maybeSingle(){return{data:{id:"trusted-member"},error:null};}};return q;},
@@ -20,12 +21,22 @@ function fixture(options={}) {
  "@/lib/supabase/server":{createServerSupabaseClient:async()=>client},"@/lib/tenant":{sanitizeTenantId:v=>v&&/^[a-z_]+$/.test(v)?v:null}});
  const merchant=load("app/api/merchant/weekly-prizes/route.ts",{"@/lib/weeklyPrizes":contract,"@/lib/weeklyPrizesServer":server});
  const gameSettings=load("app/api/merchant/game-rewards/route.ts",{"@/lib/gameRewards":gameRewards,"@/lib/weeklyPrizesServer":server});
+ const cashierRoute=load("app/api/merchant/cashier/route.ts",{
+  "@/lib/cashier":cashier,
+  "@/lib/loyaltyCodeServer":{hashLoyaltyCode:(code,venue)=>{assert.match(code,/^\d{6}$/);assert.equal(venue,"test");return "fixture-hmac";}},
+  "@/lib/merchantLoyaltyServer":{
+   requireLoyaltyWrite:server.requireWeeklyWrite,weeklyJSON:server.weeklyJSON,loyaltyJSON:server.weeklyJSON,
+   LoyaltyError:server.WeeklyError,loyaltyFailure:server.weeklyFailure,
+   assertLoyaltyResult:data=>{if(!data?.ok)throw new server.WeeklyError("loyalty-code-used",409);},
+   merchantLoyaltyContext:async req=>({...await server.weeklyOwnerContext(req),venueSlug:"test"}),
+  },
+ });
  const guest=load("app/api/guest/weekly-prizes/route.ts",{"node:crypto":crypto,"@/lib/weeklyPrizesServer":server,
  "@/lib/deviceCookie":{resolveDevice:async()=>({id:"cookie-guest",fresh:options.fresh??false})},
  "@/lib/playerAccountServer":{resolvePlayerSession:async()=>({sessionId:"cookie-player-session"})},
  "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>client},"@/lib/guestSessionServer":{isUuid:v=>v===uuid}});
  const req=(body,origin="http://localhost:3010",venue="test")=>new Request("http://localhost:3010/api/merchant/weekly-prizes?venue="+venue,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json",Origin:origin}:{},body:body?JSON.stringify(body):undefined});
- return{calls,server,merchant,guest,req,gameSettings};
+ return{calls,server,merchant,guest,req,gameSettings,cashierRoute};
 }
 const settings={action:"settings",enabled:true,prizeKind:"product",discountPercent:null,description:"Coffee"};
 test("owner settings use authenticated membership, no venue/account authority in payload",async()=>{
@@ -108,3 +119,32 @@ test("flexible reward settings reject anonymous, cross-tenant and cross-origin a
  assert.equal(f.calls.length,0);
 });
 test.todo("MANUAL DEV: real GPS and sufficient play time -> managed ikram and Damak Pusulası -> one owner redemption");
+
+test("unified cashier uses only server owner context and a scoped hash for every action",async()=>{
+ const f=fixture(),code="012345",common={code,matchId:uuid,idempotencyKey:uuid};
+ for(const body of [{action:"preview",code},{action:"stamp",...common,quantity:3,campaignModel:"PER_ITEM"},
+  {action:"loyalty-reward",...common,rewardId:uuid},{action:"game-reward",...common,rewardId:uuid}]){
+  assert.equal((await f.cashierRoute.POST(f.req(body))).status,200);
+  const {name,args}=f.calls.at(-1);
+  assert.equal(name,"process_cashier_customer_code");assert.equal(args.p_member,"trusted-member");
+  assert.equal(args.p_hash,"fixture-hmac");assert.equal(args.p_action,body.action);assert.equal(args.p_match,body.matchId??null);
+  assert.equal(args.p_reward,body.rewardId??null);assert.equal(args.p_count,body.quantity??null);
+ }
+});
+test("unified cashier rejects malformed codes, spoofed identities, missing match IDs and invalid quantities",async()=>{
+ const f=fixture(),base={action:"preview",code:"012345"};
+ for(const body of [{...base,code:"12345"},{...base,code:"1234567"},{...base,venueId:uuid},{...base,playerAccountId:uuid},
+  {...base,action:"stamp",idempotencyKey:uuid,quantity:1,campaignModel:"PER_ITEM"},
+  {...base,action:"stamp",matchId:uuid,idempotencyKey:uuid,quantity:21,campaignModel:"PER_ITEM"}]){
+  assert.equal((await f.cashierRoute.POST(f.req(body))).status,400);
+ }
+ assert.equal(f.calls.length,0);
+});
+test("unified cashier rejects anonymous, foreign and cross-origin requests before ledger RPC",async()=>{
+ const body={action:"preview",code:"000123"},f=fixture(),anonymous=fixture({auth:"unauthenticated"});
+ assert.equal((await anonymous.cashierRoute.POST(anonymous.req(body))).status,401);
+ assert.equal((await f.cashierRoute.POST(f.req(body,undefined,"foreign"))).status,403);
+ assert.equal((await f.cashierRoute.POST(f.req(body,"https://evil.example"))).status,403);
+ assert.equal(f.calls.length,0);assert.equal(anonymous.calls.length,0);
+});
+test.todo("unified cashier MANUAL DEV: physical GPS -> earned game or play prize -> six-digit code -> owner confirmation and replay rejection");
