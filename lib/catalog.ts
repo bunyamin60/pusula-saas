@@ -10,6 +10,7 @@ export function catalogGameEnabled(
   if (id === "taboo") return arcadeGameEnabled(games, "taboo");
   if (id === "whoami") return arcadeGameEnabled(games, "whoami");
   if (id === "blockblast") return arcadeGameEnabled(games, "blockblast");
+  if (id === "headfootball") return arcadeGameEnabled(games, "headfootball");
   if (id === "talk") return arcadeGameEnabled(games, "icebreaker");
   if (id === "bill") return arcadeGameEnabled(games, "wheel");
   return false;

@@ -5,6 +5,7 @@ export type ArcadeGameId =
   | "draw"
   | "trivia"
   | "blockblast"
+  | "headfootball"
   | "taboo"
   | "whoami"
   | "icebreaker"
@@ -24,6 +25,7 @@ const ENABLED_BY_CATALOG: Record<ArcadeGameId, keyof EnabledGames> = {
   draw: "draw",
   trivia: "quiz",
   blockblast: "blockblast",
+  headfootball: "headfootball",
   taboo: "taboo",
   whoami: "whoami",
   icebreaker: "talk",
@@ -31,6 +33,12 @@ const ENABLED_BY_CATALOG: Record<ArcadeGameId, keyof EnabledGames> = {
 };
 
 export const GAME_CATALOG: readonly ArcadeGame[] = [
+  {
+    id: "headfootball",
+    filter: "duel",
+    path: "/headfootball",
+    coverImage: "/images/games/headfootball.svg",
+  },
   {
     id: "draw",
     filter: "cafe",
@@ -88,6 +96,9 @@ export function arcadeGameCopy(id: ArcadeGameId): {
   caption: string;
 } {
   const showcase = tenantConfig.copy.landing.showcase;
+  if (id === "headfootball") {
+    return { title: "Kafa Topu", badge: "Aynı telefon · 2 kişi", caption: "60 saniye. İki rakip. Tek saha." };
+  }
   if (id === "draw") {
     return {
       title: showcase.drawTitle,
@@ -154,6 +165,7 @@ export function arcadeLobbyKind(id: ArcadeGameId): ArcadeLobbyKind {
 }
 
 const FEATURED_ARCADE_IDS: readonly ArcadeGameId[] = [
+  "headfootball",
   "draw",
   "trivia",
   "blockblast",

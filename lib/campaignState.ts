@@ -223,6 +223,7 @@ export function parseEnabledGames(raw: unknown, fallback = defaultEnabledGames()
     taboo: storedBool(stored, "taboo", fallback.taboo !== false),
     whoami: storedBool(stored, "whoami", fallback.whoami !== false),
     blockblast: storedBool(stored, "blockblast", fallback.blockblast !== false),
+    headfootball: storedBool(stored, "headfootball", fallback.headfootball !== false),
     pusulaFunnel: storedBool(stored, "pusula_funnel", fallback.pusulaFunnel !== false),
   };
 }
@@ -239,6 +240,7 @@ export function serializeActiveGames(games: EnabledGames): Record<string, boolea
     taboo: games.taboo !== false,
     whoami: games.whoami !== false,
     blockblast: games.blockblast !== false,
+    headfootball: games.headfootball !== false,
     pusula_funnel: games.pusulaFunnel !== false,
     quiz: games.quiz !== false,
     swipe: false,

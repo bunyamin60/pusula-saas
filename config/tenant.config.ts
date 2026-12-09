@@ -153,6 +153,7 @@ export type CatalogGameId =
   | "taboo"
   | "whoami"
   | "blockblast"
+  | "headfootball"
   | "talk"
   | "bill";
 
@@ -163,6 +164,7 @@ export type EnabledGames = Record<DuelGameId, boolean> & {
   taboo?: boolean;
   whoami?: boolean;
   blockblast?: boolean;
+  headfootball?: boolean;
   pusulaFunnel?: boolean;
 };
 
@@ -223,6 +225,7 @@ export const tenantConfig = {
       taboo: true,
       whoami: true,
       blockblast: true,
+      headfootball: true,
       pusulaFunnel: true,
     } satisfies EnabledGames,
     nicknames: {
@@ -1750,6 +1753,7 @@ export const tenantConfig = {
           taboo: "Kafe Tabu",
           whoami: "Ben Kimim?",
           blockblast: "Block Blast",
+          headfootball: "Kafa Topu",
           talk: "Buz Kırıcı Sohbet Kartları",
           bill: "Hesap Kimde? Çark",
         },
@@ -1759,6 +1763,7 @@ export const tenantConfig = {
           taboo: "Kelimeyi anlat, yasaklıları söyleme",
           whoami: "Arkadaşlarına sor, kim olduğunu tahmin et",
           blockblast: "Blokları yerleştir, satırları patlat",
+          headfootball: "Aynı telefonda iki kişilik futbol düellosu · kazanım yok",
           talk: "Masada sohbeti başlat",
           bill: "Çark çevir, hesabı seç",
         },

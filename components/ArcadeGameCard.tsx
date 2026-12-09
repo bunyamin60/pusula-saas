@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import { User, Users } from "lucide-react";
 import type { ArcadeGame } from "@/lib/gameCatalog";
 import { tenantConfig } from "@/config/tenant.config";
@@ -24,9 +25,21 @@ export function ArcadeGameCard({
   onClick,
 }: ArcadeGameCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [footballAllowed, setFootballAllowed] = useState(false);
+  const params = useParams<{ tenant: string }>();
+  useEffect(() => {
+    if (game.id !== "headfootball") return;
+    const controller = new AbortController();
+    void fetch(`/api/headfootball/access?tenant=${encodeURIComponent(params.tenant)}`, { cache: "no-store", signal: controller.signal })
+      .then(async r => { const data = await r.json(); if (!controller.signal.aborted) setFootballAllowed(r.ok && data.ok === true); })
+      .catch(() => { if (!controller.signal.aborted) setFootballAllowed(false); });
+    return () => controller.abort();
+  }, [game.id, params.tenant]);
   const enterCta = tenantConfig.copy.landing.showcase.enterCta;
   const solo = SOLO_GAME_IDS.has(game.id);
   const BadgeIcon = solo ? User : Users;
+
+  if (game.id === "headfootball" && !footballAllowed) return null;
 
   return (
     <button

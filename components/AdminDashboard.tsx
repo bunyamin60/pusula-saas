@@ -12,6 +12,7 @@ import {
 import { useParams } from "next/navigation";
 import { BrandWordmark } from "@/components/BrandWordmark";
 import { MerchantCashier } from "@/components/MerchantCashier";
+import { HeadFootballToggle } from "@/components/HeadFootballToggle";
 import { MerchantGameRewardCashier } from "@/components/WeeklyPrizePanel";
 import { MerchantGameRewards } from "@/components/MerchantGameRewards";
 import { tenantConfig, type CatalogGameId, type EnabledGames, type GuestPaletteId } from "@/config/tenant.config";
@@ -841,6 +842,7 @@ function VenueTab({ section }: { section: "brand" | "games" }) {
           <IosToggle on={games.pusulaFunnel !== false} className="mt-0.5" />
         </button>
         <div className="mt-3 space-y-2">
+          <HeadFootballToggle />
           {DESK_GAMES.map((id) => {
             const on = catalogGameEnabled(games, id);
             return (
